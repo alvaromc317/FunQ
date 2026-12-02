@@ -2,7 +2,7 @@
 % Please edit documentation in R/utils-checks.R
 \name{check_seed}
 \alias{check_seed}
-\title{Check that the seed is a positive integer or NULL}
+\title{Check that the seed is a non-negative integer or NULL}
 \usage{
 check_seed(seed)
 }
@@ -13,5 +13,5 @@ check_seed(seed)
 No return
 }
 \description{
-Check that the seed is a positive integer or NULL
+Check that the seed is a non-negative integer or NULL
 }

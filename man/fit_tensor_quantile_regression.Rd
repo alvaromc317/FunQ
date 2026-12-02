@@ -12,7 +12,6 @@ fit_tensor_quantile_regression(
   quantile.value,
   method,
   intercept = TRUE,
-  penalized = FALSE,
   lambda.ridge = 0,
   return.model = FALSE
 )
@@ -28,15 +27,13 @@ fit_tensor_quantile_regression(
 
 \item{quantile.value}{The quantile considered.}
 
-\item{method}{Method used in the resolution of the quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.}
+\item{method}{Method used in the resolution of the quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with \code{quantreg::rq.fit.sfn}). No-intercept fits with \code{'conquer'} use the dense \code{quantreg} solver, since \code{conquer} always fits an intercept.}
 
 \item{intercept}{Boolean. If TRUE (default) the model contains a functional intercept; if FALSE the fit has no intercept of any kind (used by the mfqpca within level).}
 
-\item{penalized}{Boolean indicating if the smoothness should be controlled using a second derivative penalty (conquer only).}
+\item{lambda.ridge}{Hyper parameter controlling the penalization on the second derivative of the splines. Values above 0 enable the penalty (\code{method = 'conquer'} only, intercept models only).}
 
-\item{lambda.ridge}{Hyper parameter controlling the penalization on the second derivative of the splines. Only used when \code{penalized=TRUE}.}
-
-\item{return.model}{Boolean. If TRUE, returns a list with the fitted model object, the spline coefficient matrix, the flat coefficient vector and the dense tensor design matrix (needed for the fosqr variance estimation).}
+\item{return.model}{Boolean. If TRUE, returns a list with the spline coefficient matrix, the flat coefficient vector and the tensor design matrix (needed for the fosqr variance estimation). The design matrix is a dense base matrix, unless \code{method = 'quantreg.sparse'} was used for the fit, in which case it is the sparse \code{SparseM::matrix.csr} design used for that fit.}
 }
 \value{
 The matrix of spline coefficients (with \code{npc + 1} columns when \code{intercept=TRUE}, \code{npc} otherwise), or the extended list when \code{return.model=TRUE}.

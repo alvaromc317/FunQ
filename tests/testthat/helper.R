@@ -30,8 +30,8 @@ test_data_mfqpca = function(proportion_na=0.2, seed=5)
   # Generate a data matrix and add missing observations
   Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
   c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
-  Y <- Y + matrix(rnorm(N*n.time, 0, proportion_na), nrow = N)
-  Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+  Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
+  Y[sample(N*n.time, as.integer(proportion_na*N*n.time))] <- NA
   return(list(Y, group))
 }
 

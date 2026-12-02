@@ -187,3 +187,18 @@ test_that("kfold_cv_points: each matrix element is assigned to exactly one test 
   }
   expect_true(all(sum_train_masks == (k - 1L)))
 })
+
+test_that("kfold_cv_points: deals only observed points, balanced within each row", {
+  set.seed(11)
+  Y <- matrix(rnorm(15 * 10), nrow = 15, ncol = 10)
+  Y[sample(length(Y), 60)] <- NA
+  k <- 3
+  folds <- create_folds(Y, criteria = "points", folds = k, seed = 7)
+
+  test.counts <- sapply(folds$Y.test.list, function(te) rowSums(!is.na(te)))
+  # Every observed point is in exactly one test fold; NA cells are in none
+  n.test <- Reduce(`+`, lapply(folds$Y.test.list, function(te) !is.na(te)))
+  expect_true(all(n.test == !is.na(Y)))
+  # Each row's observed points are split as evenly as possible across folds
+  expect_true(all(apply(test.counts, 1, function(x) max(x) - min(x)) <= 1))
+})

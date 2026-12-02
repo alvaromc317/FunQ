@@ -28,7 +28,7 @@ mfqpca_check_params(
 
 \item{splines.df}{Degrees of freedom for the splines.}
 
-\item{splines.method}{Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.}
+\item{splines.method}{Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver).}
 
 \item{tol}{Tolerance on the convergence of the algorithm.}
 

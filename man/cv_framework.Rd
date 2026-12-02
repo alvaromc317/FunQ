@@ -45,7 +45,7 @@ cv_framework(
 \item{model.prefix}{Prefix used to name the stored models (\code{'<prefix>=<i>.fold=<j>'}).}
 }
 \value{
-A list containing the error matrix, the execution time, the grid, the criteria and the list of models.
+A list containing the error matrix, the execution time and the list of models.
 }
 \description{
 Inner engine shared by all the cross-validation drivers: splits the data into folds, loops over a hyper-parameter grid fitting a model per (grid value, fold) pair via \code{fit_fun}, reconstructs the test predictions via \code{reconstruct_fun}, and collects the quantile error matrix.

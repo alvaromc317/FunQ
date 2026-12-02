@@ -9,9 +9,9 @@ train_test_split_points(Y, train.pct = NULL, train.size = NULL, seed = NULL)
 \arguments{
 \item{Y}{\eqn{(N \times P)} matrix of predictive variables.}
 
-\item{train.pct}{Float number indicating the \% of rows used for training.}
+\item{train.pct}{Float number indicating the \% of points used for training.}
 
-\item{train.size}{Integer number indicating number of rows used for training. \code{train.size} is superseded by \code{train.pct}.}
+\item{train.size}{Integer number indicating number of points used for training. \code{train.size} is superseded by \code{train.pct}.}
 
 \item{seed}{Seed for the random generator number.}
 }

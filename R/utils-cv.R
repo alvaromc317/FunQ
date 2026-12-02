@@ -15,7 +15,7 @@
 #' @param seed Seed for the random generator number (used to build the folds).
 #' @param grid.label Label prefixing the grid value in verbose messages.
 #' @param model.prefix Prefix used to name the stored models (\code{'<prefix>=<i>.fold=<j>'}).
-#' @return A list containing the error matrix, the execution time, the grid, the criteria and the list of models.
+#' @return A list containing the error matrix, the execution time and the list of models.
 cv_framework <- function(
     Y,
     grid,
@@ -30,6 +30,9 @@ cv_framework <- function(
     grid.label = 'Degrees of freedom: ',
     model.prefix = 'df_idx')
 {
+  if(n.folds != floor(n.folds)){stop('n.folds must be an integer number. Value provided: ', n.folds)}
+  if(!(criteria %in% c('rows', 'points'))){stop('Invalid criteria. Valid criteria are "rows" and "points". Value provided: ', criteria)}
+
   start_time <- Sys.time()
 
   # KFOLDS
@@ -91,7 +94,34 @@ cv_framework <- function(
   return(list(
     error.matrix = error.matrix,
     execution.time = execution.time,
-    grid = grid,
-    criteria = criteria,
     list.models = list.models))
+}
+
+# SHARED CV DRIVER HELPERS ------------------------------------------------------
+
+#' @title Clamp a number of components to the available spline degrees of freedom
+#' @description Inner helper shared by the CV drivers: warns and truncates a requested number of components (npc/npc.between/npc.within) when it exceeds the degrees of freedom at the current CV grid point.
+#' @param npc The requested number of components.
+#' @param splines.df Degrees of freedom for the current CV grid point.
+#' @param label Name used in the warning message (e.g. \code{'npc'}, \code{'npc.between'}).
+#' @return The clamped number of components.
+cv_clamp_npc <- function(npc, splines.df, label = 'npc')
+{
+  if(npc > splines.df)
+  {
+    warning('The ', label, ' is larger than splines.df\nCurrent splines.df value: ', splines.df, '\nTaking ', label, '=splines.df for this iteration of the Cross-Validation process.')
+  }
+  min(splines.df, npc)
+}
+
+#' @title Select reconstruction scores for a CV fold
+#' @description Inner helper shared by the CV drivers: reuses the in-sample scores when \code{criteria='points'} (train and test share the same rows), or calls \code{predict_fun()} to estimate scores on the held-out rows when \code{criteria='rows'}.
+#' @param criteria Criteria used to divide the data, \code{'rows'} or \code{'points'}.
+#' @param in.sample.scores Scores available from the fitted model (used when \code{criteria='points'}).
+#' @param predict_fun Zero-argument function returning test-set scores, called when \code{criteria='rows'}.
+#' @return The scores (matrix or list, depending on the caller) to use in the reconstruction.
+cv_select_scores <- function(criteria, in.sample.scores, predict_fun)
+{
+  if(criteria == 'points'){return(in.sample.scores)}
+  predict_fun()
 }

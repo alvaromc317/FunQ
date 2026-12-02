@@ -63,23 +63,19 @@ build_tensor_matrix <- function(scores, Y.mask, spline.basis, intercept = TRUE)
 #' @param scores A matrix of functional Principal Component Analysis (fPCA) scores for each subject.
 #' @param Y.mask A logical mask matrix of dimensions (N x T) indicating which time points are observed (`TRUE`) or missing (`FALSE`) for each subject.
 #' @param spline.basis The evaluation matrix of the B-spline basis functions at the time points.
-#' @return A \code{matrix.csr} sparse matrix containing the intercept column, the intercept bases and the scaled spline bases for all valid observations.
+#' @param intercept Boolean. If TRUE (default) the design starts with a global intercept column and intercept spline bases; if FALSE only the score-scaled spline blocks are produced.
+#' @return A \code{matrix.csr} sparse matrix containing the (optional) intercept columns and the scaled spline bases for all valid observations.
 #' @importClassesFrom SparseM matrix.csr
-build_tensor_matrix_sparse <- function(scores, Y.mask, spline.basis)
+build_tensor_matrix_sparse <- function(scores, Y.mask, spline.basis, intercept = TRUE)
 {
   n.obs <- nrow(scores)
   npc <- ncol(scores)
   n.basis <- ncol(spline.basis)
-  intercept.spline.basis <- spline.basis[, -1, drop = FALSE]
-  n.int <- ncol(intercept.spline.basis)
   n.time <- nrow(spline.basis)
-  ncols <- 1L + n.int + npc * n.basis
 
   # Non-zero structure per time point (B-splines are locally supported)
   nz.spl <- lapply(seq_len(n.time), function(t) which(spline.basis[t, ] != 0))
-  nz.int <- lapply(seq_len(n.time), function(t) which(intercept.spline.basis[t, ] != 0))
   nzs.len <- lengths(nz.spl)
-  nzi.len <- lengths(nz.int)
 
   idx_list <- lapply(seq_len(n.obs), function(i) which(Y.mask[i, ]))
   n_i <- lengths(idx_list)
@@ -87,23 +83,34 @@ build_tensor_matrix_sparse <- function(scores, Y.mask, spline.basis)
   tt <- unlist(idx_list, use.names = FALSE)   # time index per design row
   ii <- rep(seq_len(n.obs), n_i)              # subject index per design row
 
-  # Global intercept entries (one per row)
-  one.rows <- seq_len(n_rows)
-
-  # Intercept basis entries
-  int.rows <- rep(one.rows, nzi.len[tt])
-  int.nz <- unlist(nz.int[tt], use.names = FALSE)
-  int.vals <- intercept.spline.basis[cbind(rep(tt, nzi.len[tt]), int.nz)]
-
   # Spline entries, replicated per component with score scaling
-  spl.rows.base <- rep(one.rows, nzs.len[tt])
+  spl.rows.base <- rep(seq_len(n_rows), nzs.len[tt])
   spl.nz <- unlist(nz.spl[tt], use.names = FALSE)
   spl.vals.base <- spline.basis[cbind(rep(tt, nzs.len[tt]), spl.nz)]
   spl.subj <- ii[spl.rows.base]
 
-  rows <- c(one.rows, int.rows, rep(spl.rows.base, npc))
-  cols <- c(rep(1L, n_rows), 1L + int.nz, unlist(lapply(seq_len(npc), function(c) 1L + n.int + (c - 1L) * n.basis + spl.nz), use.names = FALSE))
-  vals <- c(rep(1, n_rows), int.vals, unlist(lapply(seq_len(npc), function(c) spl.vals.base * scores[spl.subj, c]), use.names = FALSE))
+  if (intercept) {
+    intercept.spline.basis <- spline.basis[, -1, drop = FALSE]
+    n.int <- ncol(intercept.spline.basis)
+    ncols <- 1L + n.int + npc * n.basis
+
+    nz.int <- lapply(seq_len(n.time), function(t) which(intercept.spline.basis[t, ] != 0))
+    nzi.len <- lengths(nz.int)
+
+    one.rows <- seq_len(n_rows)
+    int.rows <- rep(one.rows, nzi.len[tt])
+    int.nz <- unlist(nz.int[tt], use.names = FALSE)
+    int.vals <- intercept.spline.basis[cbind(rep(tt, nzi.len[tt]), int.nz)]
+
+    rows <- c(one.rows, int.rows, rep(spl.rows.base, npc))
+    cols <- c(rep(1L, n_rows), 1L + int.nz, unlist(lapply(seq_len(npc), function(c) 1L + n.int + (c - 1L) * n.basis + spl.nz), use.names = FALSE))
+    vals <- c(rep(1, n_rows), int.vals, unlist(lapply(seq_len(npc), function(c) spl.vals.base * scores[spl.subj, c]), use.names = FALSE))
+  } else {
+    ncols <- npc * n.basis
+    rows <- rep(spl.rows.base, npc)
+    cols <- unlist(lapply(seq_len(npc), function(c) (c - 1L) * n.basis + spl.nz), use.names = FALSE)
+    vals <- unlist(lapply(seq_len(npc), function(c) spl.vals.base * scores[spl.subj, c]), use.names = FALSE)
+  }
 
   # Assemble in compressed sparse row format (entries sorted by row, then column)
   ord <- order(rows, cols)

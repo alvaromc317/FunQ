@@ -8,9 +8,8 @@
 #' @param quantile.value The quantile considered.
 #' @param periodic Boolean indicating if the data is expected to be periodic (start coincides with end) or not.
 #' @param splines.df Degrees of freedom for the splines.
-#' @param splines.method Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.
-#' @param penalized Boolean indicating if the smoothness should be controlled using a second derivative penalty. This functionality is experimental.
-#' @param lambda.ridge  Hyper parameter controlling the penalization on the second derivative of the splines. It has effect only with \code{penalized=TRUE} and \code{method='conquer'}.
+#' @param splines.method Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver).
+#' @param lambda.ridge Hyper parameter controlling the penalization on the second derivative of the splines. Values above 0 enable the penalty, which requires \code{splines.method = 'conquer'}. This functionality is experimental.
 #' @param tol Tolerance on the convergence of the algorithm.
 #' @param max.iters Maximum number of iterations.
 #' @param verbose Boolean indicating the verbosity.
@@ -53,7 +52,6 @@ fqpca <- function(
     periodic = TRUE,
     splines.df = 10,
     splines.method = 'conquer',
-    penalized = FALSE,
     lambda.ridge = 0,
     tol = 1e-3,
     max.iters = 20,
@@ -74,7 +72,6 @@ fqpca <- function(
     periodic=periodic,
     splines.df=splines.df,
     splines.method=splines.method,
-    penalized=penalized,
     lambda.ridge=lambda.ridge,
     tol=tol,
     max.iters=max.iters,
@@ -84,25 +81,17 @@ fqpca <- function(
   # Check Y and colname and return an unnamed matrix
   Y <- coerce_functional_input(data=data, colname=colname)$Y
 
-  # Check if splines.method is valid
-  if(penalized && splines.method != 'conquer')
-  {
-    stop("Invalid input for 'splines.method and/or penalized':
-         If penalized is set to  TRUE then splines.method must be 'conquer'")
-  }
-
   # If seed is provided, set seed for computations
   if(!is.null(seed)){set.seed(seed)}
 
   # Step 1: Initialize values
-  n.obs <- nrow(Y)
   n.time <- dim(Y)[2]
   Y.axis <- seq(0, 1, length.out = n.time)
   Y.mask <- !is.na(Y)
+  check_observed_points(Y.mask, npc)
 
   # vectorize Y [Y11, ..., Y1T, Y21, ..., Y2T,...YNT]
-  Y.list <- lapply(seq_len(n.obs), function(j) Y[j, Y.mask[j, ]])
-  Y.vector <- unlist(Y.list, use.names = FALSE)
+  Y.vector <- t(Y)[t(Y.mask)]
   function.warnings <- list(
     splines = FALSE,
     scores = FALSE,
@@ -118,141 +107,84 @@ fqpca <- function(
     Boundary.knots = c(min(Y.axis), max(Y.axis)))
   n.basis <- ncol(spline.basis)
 
-  # If penalized, compute different basis with an identity second derivative matrix with 0s in first and second positions
+  # If penalized (lambda.ridge > 0), reparametrize the basis so the second derivative penalty becomes
+  # an identity on the penalized directions, with the unpenalized (null space) directions first.
   # Based on Garcia de la Garza et al. (2024) (Adaptive Functional Principal Component Analysis)
-  if(penalized)
+  if(lambda.ridge > 0)
   {
-    eigen.decomp <- eigen(crossprod(diff(spline.basis, differences = 2)))
-    first.part <- eigen.decomp$vectors[, (n.basis-1):n.basis]
-    safe_eigen_values <- pmax(eigen.decomp$values[seq_len(n.basis-2)], 1e-8) # or a suitable small constant
-    second.part <- eigen.decomp$vectors[, seq_len(n.basis-2)] %*% diag(1 / sqrt(safe_eigen_values))
+    eigen.decomp <- eigen(crossprod(diff(spline.basis, differences = 2)), symmetric = TRUE)
+    # Functions with zero second derivative: constants only if periodic, constants and lines otherwise
+    null.dim <- if(periodic){1}else{2}
+    null.space <- eigen.decomp$vectors[, (n.basis-null.dim+1):n.basis, drop = FALSE]
+    # The constant direction must be the first column: compute_loadings() and the tensor
+    # design replace the first basis column by the global intercept
+    first.part <- qr.Q(qr(cbind(1, null.space)))[, seq_len(null.dim), drop = FALSE]
+    penalized.idx <- seq_len(n.basis-null.dim)
+    safe_eigen_values <- pmax(eigen.decomp$values[penalized.idx], 1e-8)
+    second.part <- eigen.decomp$vectors[, penalized.idx, drop = FALSE] %*% diag(1 / sqrt(safe_eigen_values), nrow = length(penalized.idx))
     U <- cbind(first.part, second.part)
     spline.basis <- spline.basis %*% U
   }
 
-  i <- 1
-  loop.start.time <- Sys.time()
-
-  # Randomly generate splines coefficients
+  # Random initialization; from iteration 2 on the loadings come from the spline fit
   spline.coefficients <- matrix(stats::rnorm(n.basis * (npc+1), mean = 0, sd = 1), nrow=n.basis, ncol=npc+1)
-
   loadings_list <- spline.basis %*% spline.coefficients
-  intercept <- loadings_list[, 1]
-  loadings <- loadings_list[, -1, drop=FALSE]
+  intercept.new <- loadings_list[, 1]
+  loadings.new <- loadings_list[, -1, drop=FALSE]
 
-  scores <- try(compute_scores(
-    Y = Y,
-    Y.mask = Y.mask,
-    loadings = loadings,
-    quantile.value = quantile.value,
-    offset = intercept), silent = FALSE)
-  if(!is.matrix(scores)){stop('Iteration 1. Failed computation of scores')}
-
-  # Rotate loadings and scores
-  rotation.result <- try(rotate_factors(scores = scores, loadings = loadings, intercept = intercept), silent = FALSE)
-  if(inherits(rotation.result, "try-error"))
-  {
-    warning('Iteration 1. Failed rotation process. Skipping rotation on this iteration.')
-    function.warnings$rotation <- TRUE
-    rotation.result <- list(
-      scores = scores,
-      intercept = intercept,
-      loadings = loadings,
-      rotation.matrix = diag(npc))
-  }
-  scores <- rotation.result$scores
-  intercept <- rotation.result$intercept
-  loadings <- rotation.result$loadings
-  rotation.matrix = rotation.result$rotation.matrix
-
-  # Compute objective value function
-  objective.function <- compute_objective_value(
-    quantile.value = quantile.value,
-    Y = Y,
-    scores = scores,
-    intercept = intercept,
-    loadings = loadings)
-  objective.function.array <- objective.function
-
-  loop.execution.time <- difftime(Sys.time(), loop.start.time, units = 'secs')
-
-  if(verbose)
-  {
-    message(
-      format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-      '. Iteration ', 1, ' completed in ', round(loop.execution.time, 3), ' seconds', '\n',
-      'Objective function   i   value: ', round(objective.function.array[1], 4), '\n',
-      '____________________________________________________________')
-  }
-
-  # Iterate until convergence or until max.iters is reached
+  objective.function.array <- numeric(0)
   convergence <- FALSE
-  for(i in 2:max.iters)
+  # Each iteration works on *.new values and only commits them once every step
+  # succeeded, so a failure leaves the previous iteration's results in place
+  for(i in seq_len(max.iters))
   {
     loop.start.time <- Sys.time()
 
-    # Snapshot the previous iteration state so it can be fully restored if any step fails
-    spline.coefficients.prev <- spline.coefficients
-    intercept.prev <- intercept
-    loadings.prev <- loadings
-    scores.prev <- scores
-
     # OBTAIN SPLINE COEFFICIENTS
-    spline.coefficients <- try(fit_tensor_quantile_regression(
-      Y.vector = Y.vector,
-      Y.mask = Y.mask,
-      scores = scores,
-      spline.basis = spline.basis,
-      quantile.value = quantile.value,
-      method = splines.method,
-      penalized = penalized,
-      lambda.ridge = lambda.ridge), silent = FALSE)
-    if(!is.matrix(spline.coefficients))
+    if(i > 1)
     {
-      warning('Iteration ', i, '. Failed computation of spline coefficients. Providing results from previous iteration.')
-      function.warnings$splines <- TRUE
-      spline.coefficients <- spline.coefficients.prev
-      break
+      spline.coefficients <- try(fit_tensor_quantile_regression(
+        Y.vector = Y.vector,
+        Y.mask = Y.mask,
+        scores = scores,
+        spline.basis = spline.basis,
+        quantile.value = quantile.value,
+        method = splines.method,
+        lambda.ridge = lambda.ridge), silent = FALSE)
+      if(!is.matrix(spline.coefficients))
+      {
+        warning('Iteration ', i, '. Failed computation of spline coefficients. Providing results from previous iteration.')
+        function.warnings$splines <- TRUE
+        break
+      }
+      loadings_list <- compute_loadings(spline.basis=spline.basis, spline.coefficients=spline.coefficients)
+      intercept.new <- loadings_list$intercept
+      loadings.new <- loadings_list$loadings
     }
 
-    loadings_list <- compute_loadings(spline.basis=spline.basis, spline.coefficients=spline.coefficients)
-    intercept <- loadings_list$intercept
-    loadings <- loadings_list$loadings
-
     # OBTAIN SCORES
-    scores <- try(compute_scores(
+    scores.new <- try(compute_scores(
       Y = Y,
       Y.mask = Y.mask,
-      loadings = loadings,
+      loadings = loadings.new,
       quantile.value = quantile.value,
-      offset = intercept), silent = FALSE)
-    if(!is.matrix(scores))
+      offset = intercept.new), silent = FALSE)
+    if(!is.matrix(scores.new))
     {
+      if(i == 1){stop('Iteration 1. Failed computation of scores')}
       warning('Iteration ', i, '. Failed computation of scores. Providing results from previous iteration.')
       function.warnings$scores <- TRUE
-      spline.coefficients <- spline.coefficients.prev
-      intercept <- intercept.prev
-      loadings <- loadings.prev
-      scores <- scores.prev
       break
     }
 
     # Rotate loadings and scores
-    rotation.result <- try(rotate_factors(scores = scores, loadings = loadings, intercept = intercept), silent = FALSE)
-    if(inherits(rotation.result, "try-error"))
-    {
-      warning('Iteration ', i, '. Failed rotation process. Skipping rotation on this iteration.')
-      function.warnings$rotation <- TRUE
-      rotation.result <- list(
-        scores = scores,
-        intercept = intercept,
-        loadings = loadings,
-        rotation.matrix = diag(npc))
-    }
+    rotation.result <- safe_rotate(scores = scores.new, loadings = loadings.new, intercept = intercept.new,
+      warning.message = paste0('Iteration ', i, '. Failed rotation process. Skipping rotation on this iteration.'))
+    function.warnings$rotation <- function.warnings$rotation || rotation.result$failed
     scores <- rotation.result$scores
     intercept <- rotation.result$intercept
     loadings <- rotation.result$loadings
-    rotation.matrix = rotation.result$rotation.matrix
+    rotation.matrix <- rotation.result$rotation.matrix
 
     # Compute objective function
     objective.function <- compute_objective_value(
@@ -263,8 +195,11 @@ fqpca <- function(
       loadings = loadings)
     objective.function.array <- c(objective.function.array, objective.function)
 
-    convergence.criteria <- abs(objective.function.array[i] - objective.function.array[i-1])
-    if(convergence.criteria < tol){convergence = TRUE}
+    if(i > 1)
+    {
+      convergence.criteria <- abs(objective.function.array[i] - objective.function.array[i-1])
+      if(convergence.criteria < tol){convergence = TRUE}
+    }
 
     # Measure computation time
     loop.execution.time <- difftime(Sys.time(), loop.start.time, units = 'secs')
@@ -274,9 +209,9 @@ fqpca <- function(
       message(
         format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
         '. Iteration ', i, ' completed in ',  round(loop.execution.time, 3), ' seconds', '\n',
-        'Objective function (i-1) value: ', round(objective.function.array[i-1], 4), '\n',
+        if(i > 1){paste0('Objective function (i-1) value: ', round(objective.function.array[i-1], 4), '\n')},
         'Objective function   i   value: ', round(objective.function.array[i], 4), '\n',
-        'Convergence criteria value    : ', round(convergence.criteria, 4), '\n',
+        if(i > 1){paste0('Convergence criteria value    : ', round(convergence.criteria, 4), '\n')},
         '____________________________________________________________')
     }
 
@@ -291,9 +226,11 @@ fqpca <- function(
     }
   }
 
-  if(verbose && convergence){message("\u2705 Algorithm converged succesfully")}
+  if(verbose && convergence){message("\u2705 Algorithm converged successfully")}
 
-  if(i == max.iters && !convergence && !function.warnings$diverging.loop){warning('\u274C Algorithm reached maximum number of iterations without convergence. Consider increasing the value of max.iters parameter')}
+  # Iterations whose results are returned: a failed step breaks before appending its objective value
+  n.iters <- length(objective.function.array)
+  if(n.iters == max.iters && !convergence && !function.warnings$diverging.loop){warning('\u274C Algorithm reached maximum number of iterations without convergence. Consider increasing the value of max.iters parameter')}
 
   # EXPLAINED VARIABILITY -----------------------------------------------------
 
@@ -311,9 +248,8 @@ fqpca <- function(
       function.warnings = function.warnings,
       execution.time = global.execution.time,
       rotation.matrix = rotation.matrix,
-      spline.coefficients = spline.coefficients,
       spline.basis = spline.basis,
-      n.iters = i,
+      n.iters = n.iters,
       inputs = inputs), class = "fqpca_object")
 
   return(results)
@@ -322,7 +258,7 @@ fqpca <- function(
 # PREDICTIONS -----------------------------------------------------------------
 
 #' @title Predict fqpca scores
-#' @description S3 method for class 'fqpca_object' Given a new matrix Y, predicts the value of the scores associated to the given matrix.
+#' @description S3 method for class 'fqpca_object'. Given a new matrix Y, predicts the value of the scores associated to the given matrix.
 #' @param object An object output of the fqpca function.
 #' @param newdata The N by T matrix of observed time instants to be tested, or the dataframe storing the tf functional vector using the same colname as the one used in the fqpca function.
 #' @param ... further arguments passed to or from other methods.
@@ -432,10 +368,9 @@ fitted.fqpca_object <- function(object, pve=0.95, ...)
 #' @description S3 method for class 'fqpca_object'. Given a fqpca object, plot
 #'              the loading functions using ggplot2 facets.
 #' @param x An object output of the fqpca function.
-#' @param pve Percentage of explained variability to determine the number of components.
+#' @param pve Percentage of explained variability (between 0 and 1) used to select the number of components plotted. Set to NULL to plot all components.
 #' @param ... Further arguments passed to or from other methods.
 #' @return A ggplot object plotting the intercept and FQPC curves.
-#' @importFrom rlang .data
 #' @export
 #' @examples
 #'
@@ -464,41 +399,16 @@ fitted.fqpca_object <- function(object, pve=0.95, ...)
 #' results <- fqpca(data = Y, npc = 2, quantile.value = 0.5, periodic = FALSE, seed=1)
 #'
 #' plot(results)
-plot.fqpca_object <- function(x, pve = 0.99, ...)
+plot.fqpca_object <- function(x, pve = 0.95, ...)
 {
   if (!inherits(x, "fqpca_object")) {stop("The x must be of class fqpca_object")}
 
   # Determine the number of components required based on cumulative PVE
   n.components <- select_npc(scores=x$scores, pve=pve)
 
-  intercept <- x$intercept
-  loadings <- x$loadings
-
-  # Create a data frame for the intercept curve
-  intercept_df <- data.frame(Time = seq_len(length(intercept)), Loading = intercept, Component = "Intercept")
-
-  # Handle the case when n.components = 0 (only plot intercept)
-  if (n.components == 0) {
-    plot_data <- intercept_df
-    plot_data$Component <- factor(plot_data$Component, levels = "Intercept")
-  } else {
-    non_int <- loadings[, seq_len(n.components), drop = FALSE]
-
-    # Reshape non-intercept loadings into a long format data frame
-    fqpc_df <- data.frame(Time = rep(seq_len(nrow(non_int)), times = ncol(non_int)), Loading = as.vector(non_int), Component = rep(paste0("FQPC ", seq_len(ncol(non_int))), each = nrow(non_int)))
-
-    # Combine the intercept and FQPC data frames
-    plot_data <- rbind(intercept_df, fqpc_df)
-    plot_data$Component <- factor(plot_data$Component, levels = c('Intercept', paste0('FQPC ', seq_len(ncol(non_int)))))
-  }
-
-  # Create the GGPlot object with facets displaying each component separately.
-  p <- ggplot2::ggplot(plot_data, ggplot2::aes(x = .data$Time, y = .data$Loading)) +
-    ggplot2::geom_line(color = "steelblue") +
-    ggplot2::facet_wrap(~ Component, scales = "free_y", ncol = 3) +
-    ggplot2::labs(title = "Loading Functions", x = "Time", y = "Loading") +
-    ggplot2::theme_bw()
-  return(p)
+  curves <- cbind(x$intercept, x$loadings[, seq_len(n.components), drop = FALSE])
+  colnames(curves) <- c("Intercept", sprintf("FQPC %d", seq_len(n.components)))
+  return(plot_loadings(curves, ncol = 3))
 }
 
 # CROSS VALIDATION ------------------------------------------------------------
@@ -512,9 +422,8 @@ plot.fqpca_object <- function(x, pve = 0.99, ...)
 #' @param quantile.value The quantile considered.
 #' @param periodic Boolean indicating if the data is expected to be periodic (start coincides with end) or not.
 #' @param splines.df Degrees of freedom for the splines.
-#' @param splines.method Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.
-#' @param penalized Boolean indicating if the smoothness should be controlled using a second derivative penalty. This functionality is experimental.
-#' @param lambda.grid  Grid of hyper parameter values controlling the penalization on the second derivative of the splines. It has effect only with \code{penalized=TRUE} and \code{method='conquer'}.
+#' @param splines.method Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver).
+#' @param lambda.grid  Grid of hyper parameter values controlling the penalization on the second derivative of the splines. Values above 0 require \code{splines.method = 'conquer'}.
 #' @param n.folds Number of folds to be used on cross validation.
 #' @param return.models Should the list of all the models built be returned?
 #' @param criteria Criteria used to divide the data. Valid values are \code{'rows'}, which considers the division based on full rows, or \code{'points'}, which considers the division based on points within the matrix.
@@ -523,7 +432,7 @@ plot.fqpca_object <- function(x, pve = 0.99, ...)
 #' @param verbose.fqpca Boolean indicating verbosity of the fqpca function.
 #' @param verbose.cv Boolean indicating verbosity of the cross-validation process.
 #' @param seed Seed for the random generator number.
-#' @return A list containing the matrix of scores, the matrix of loadings, a list with all the trained models (if the return_models param is TRUE) and a secondary list with extra information.
+#' @return A list containing the error matrix (one row per value of \code{lambda.grid}, one column per fold), the execution time, the grid, the criteria and the list of fitted models (empty if \code{return.models = FALSE}).
 #' @export
 #' @examples
 #'
@@ -554,15 +463,9 @@ fqpca_cv_lambda <- function(
     data, colname=NULL, npc = 2,  pve=NULL, quantile.value = 0.5,
     lambda.grid  =  c(0, 1e-10, 1e-5), n.folds = 3, return.models=TRUE,
     criteria = 'points', periodic = TRUE, splines.df = 10, tol = 1e-3,
-    max.iters = 20, splines.method = 'conquer', penalized=TRUE, verbose.fqpca = FALSE,
-    verbose.cv = TRUE, seed = NULL)
+    max.iters = 20, splines.method = 'conquer',
+    verbose.fqpca = FALSE, verbose.cv = TRUE, seed = NULL)
 {
-  if(!is.null(seed)){set.seed(seed)}
-
-  if(splines.method != 'conquer'){stop('For a penalized second derivative approach, the splines.method must be conquer')}
-  if(!penalized){stop('For a penalized second derivative approach, the penalized parameter must be set to TRUE.')}
-  if(n.folds != floor(n.folds)){stop('n.folds must be an integer number. Value provided: ', n.folds)}
-  if(!(criteria %in% c('rows', 'points'))){stop('Invalid criteria. Valid criterias are c("rows", "points". Value provided: ', criteria)}
   if(!is.numeric(lambda.grid) || length(lambda.grid) < 1 || any(lambda.grid < 0)){stop('lambda.grid must be a numeric array of positive numbers or zero.')}
 
   # Check the input parameters except Y and colname
@@ -572,7 +475,6 @@ fqpca_cv_lambda <- function(
     periodic=periodic,
     splines.df=splines.df,
     splines.method=splines.method,
-    penalized=penalized,
     lambda.ridge=max(lambda.grid),
     tol=tol,
     max.iters=max.iters,
@@ -591,7 +493,6 @@ fqpca_cv_lambda <- function(
       periodic = periodic,
       splines.df = splines.df,
       splines.method = splines.method,
-      penalized = TRUE,
       lambda.ridge = lambda.ridge,
       tol = tol,
       max.iters = max.iters,
@@ -602,13 +503,7 @@ fqpca_cv_lambda <- function(
   reconstruct_fun <- function(model, Y.test, train.idx)
   {
     npc.reconstruction <- select_npc(scores=model$scores, pve=pve)
-    if(npc.reconstruction == 0){stop('pve cannot be 0.')}
-    if(criteria == 'points')
-    {
-      scores <- model$scores
-    }else{
-      scores <- predict.fqpca_object(model, Y.test)
-    }
+    scores <- cv_select_scores(criteria, model$scores, function() predict.fqpca_object(model, Y.test))
     sweep(
       reconstruct_scores_loadings(scores, model$loadings, npc.reconstruction),
       MARGIN = 2,
@@ -647,9 +542,8 @@ fqpca_cv_lambda <- function(
 #' @param quantile.value The quantile considered.
 #' @param periodic Boolean indicating if the data is expected to be periodic (start coincides with end) or not.
 #' @param splines.df.grid Grid of possible values for the degrees of freedom.
-#' @param splines.method Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.
-#' @param penalized Boolean indicating if the smoothness should be controlled using a second derivative penalty. This functionality is experimental.
-#' @param lambda.ridge  Hyper parameter controlling the penalization on the second derivative of the splines. It has effect only with \code{penalized=TRUE} and \code{method='conquer'}.
+#' @param splines.method Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver).
+#' @param lambda.ridge Hyper parameter controlling the penalization on the second derivative of the splines. Values above 0 enable the penalty, which requires \code{splines.method = 'conquer'}. This functionality is experimental.
 #' @param n.folds Number of folds to be used on cross validation.
 #' @param return.models Should the list of all the models built be returned?
 #' @param criteria Criteria used to divide the data. Valid values are \code{'rows'}, which considers the division based on full rows, or \code{'points'}, which considers the division based on points within the matrix.
@@ -658,7 +552,7 @@ fqpca_cv_lambda <- function(
 #' @param verbose.fqpca Boolean indicating verbosity of the fqpca function.
 #' @param verbose.cv Boolean indicating verbosity of the cross-validation process.
 #' @param seed Seed for the random generator number.
-#' @return A list containing the matrix of scores, the matrix of loadings, and a secondary list with extra information.
+#' @return A list containing the error matrix (one row per value of \code{splines.df.grid}, one column per fold), the execution time, the grid, the criteria and the list of fitted models (empty if \code{return.models = FALSE}).
 #' @export
 #' @examples
 #' n.obs = 150
@@ -691,13 +585,9 @@ fqpca_cv_df <- function(
       10,
       15,
       20), tol = 1e-3,
-    max.iters = 20, splines.method = 'conquer', penalized=FALSE, verbose.fqpca = FALSE,
+    max.iters = 20, splines.method = 'conquer', verbose.fqpca = FALSE,
     verbose.cv = TRUE, seed = NULL)
 {
-  if(!is.null(seed)){set.seed(seed)}
-
-  if(n.folds != floor(n.folds)){stop('n.folds must be an integer number. Value provided: ', n.folds)}
-  if(!(criteria %in% c('rows', 'points'))){stop('Invalid criteria. Valid criterias are c("rows", "points". Value provided: ', criteria)}
   if(!all(splines.df.grid == floor(splines.df.grid))){stop('splines.df.grid must be a positive integer array.')}
 
   # Check the input parameters except Y and colname
@@ -705,9 +595,8 @@ fqpca_cv_df <- function(
     npc=npc,
     quantile.value=quantile.value,
     periodic=periodic,
-    splines.df=max(npc, splines.df.grid),
+    splines.df=min(splines.df.grid),
     splines.method=splines.method,
-    penalized=penalized,
     lambda.ridge=lambda.ridge,
     tol=tol,
     max.iters=max.iters,
@@ -719,8 +608,7 @@ fqpca_cv_df <- function(
 
   fit_fun <- function(Y.train, splines.df, train.idx)
   {
-    if(npc > splines.df)warning('The npc is larger than splines.df\nCurrent splines.df value: ', splines.df, '\nTaking npc=splines.df for this iteration of the Cross-Validation process.')
-    npc.iteration <- min(splines.df, npc)
+    npc.iteration <- cv_clamp_npc(npc, splines.df, 'npc')
     fqpca(
       data = Y.train,
       npc = npc.iteration,
@@ -728,7 +616,6 @@ fqpca_cv_df <- function(
       periodic = periodic,
       splines.df = splines.df,
       splines.method = splines.method,
-      penalized=penalized,
       lambda.ridge = lambda.ridge,
       tol = tol,
       max.iters = max.iters,
@@ -739,13 +626,7 @@ fqpca_cv_df <- function(
   reconstruct_fun <- function(model, Y.test, train.idx)
   {
     npc.reconstruction <- select_npc(scores=model$scores, pve=pve)
-    if(npc.reconstruction == 0){stop('pve cannot be 0.')}
-    if(criteria == 'points')
-    {
-      scores <- model$scores
-    }else{
-      scores <- predict.fqpca_object(model, Y.test)
-    }
+    scores <- cv_select_scores(criteria, model$scores, function() predict.fqpca_object(model, Y.test))
     sweep(
       reconstruct_scores_loadings(scores, model$loadings, npc.reconstruction),
       MARGIN = 2,

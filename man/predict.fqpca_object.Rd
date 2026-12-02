@@ -17,7 +17,7 @@
 The predicted matrix of scores.
 }
 \description{
-S3 method for class 'fqpca_object' Given a new matrix Y, predicts the value of the scores associated to the given matrix.
+S3 method for class 'fqpca_object'. Given a new matrix Y, predicts the value of the scores associated to the given matrix.
 }
 \examples{
 

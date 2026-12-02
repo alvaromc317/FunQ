@@ -7,7 +7,7 @@
 \method{fitted}{mfqpca_object}(object, pve.between = 0.95, pve.within = 0.95, ...)
 }
 \arguments{
-\item{object}{An object output of the fqpca function.}
+\item{object}{An object output of the mfqpca function.}
 
 \item{pve.between}{Percentage of explained variability (between 0 and 1) used to select the number of between level components in Yhat estimation. Set to NULL to use all components.}
 
@@ -16,7 +16,7 @@
 \item{...}{further arguments passed to or from other methods.}
 }
 \value{
-The normalized matrix of scores.
+The matrix of fitted values.
 }
 \description{
 S3 method for class 'mfqpca_object'. Given an mfqpca_object model, estimates Yhat for different pve values.
@@ -43,7 +43,7 @@ pcw <- cos(seq(0, 2*pi, length.out = n.time))
 Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
 c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
 Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 
 results <- mfqpca(data = Y, group=group, npc.between = 1, npc.within=1, quantile.value = 0.5)
 Yhat <- fitted(object = results, pve.between=0.95, pve.within=0)

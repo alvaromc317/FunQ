@@ -2,24 +2,24 @@
 % Please edit documentation in R/mfqpca.R
 \name{plot.mfqpca_object}
 \alias{plot.mfqpca_object}
-\title{Plot fqpca loading functions with ggplot2}
+\title{Plot mfqpca loading functions with ggplot2}
 \usage{
 \method{plot}{mfqpca_object}(x, pve.between = 0.95, pve.within = 0.95, ...)
 }
 \arguments{
-\item{x}{An object output of the fqpca function.}
+\item{x}{An object output of the mfqpca function.}
 
-\item{pve.between}{Percentage of explained variability to determine the number of components.}
+\item{pve.between}{Percentage of explained variability (between 0 and 1) used to select the number of between level components plotted. Set to NULL to plot all components.}
 
-\item{pve.within}{Percentage of explained variability to determine the number of components.}
+\item{pve.within}{Percentage of explained variability (between 0 and 1) used to select the number of within level components plotted. Set to NULL to plot all components.}
 
 \item{...}{Further arguments passed to or from other methods.}
 }
 \value{
-A ggplot object plotting the intercept and FQPC curves.
+A ggplot object plotting the intercept and the between and within level MFQPC curves.
 }
 \description{
-S3 method for class 'fqpca_object'. Given a fqpca object, plot
+S3 method for class 'mfqpca_object'. Given a mfqpca object, plot
 the loading functions using ggplot2 facets.
 }
 \examples{
@@ -44,7 +44,7 @@ Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
 c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE) +
 matrix(seq(1, 10, length.out=n.time), nrow = N, ncol=n.time, byrow = TRUE)
 Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 
 results <- mfqpca(
    data = Y, group=group, npc.between = 1, npc.within=1, quantile.value = 0.5,

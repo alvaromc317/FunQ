@@ -33,7 +33,7 @@ reference:
     desc: Methods to plot, fit, and predict from fitted model objects
     contents:
       - starts_with("fitted")
-      - starts_with("plot")
+      - starts_with("plot.")
       - starts_with("predict")
       - starts_with("compute_variance")
   - title: Utilities & Helper Metrics
@@ -53,6 +53,7 @@ reference:
       - check_iters
       - check_loss
       - check_nonnegative_number
+      - check_observed_points
       - check_positive_float
       - check_positive_integer
       - check_quantile_value
@@ -63,16 +64,20 @@ reference:
       - compute_loadings
       - compute_objective_value
       - compute_scores
+      - cv_clamp_npc
       - cv_framework
+      - cv_select_scores
       - explained_variance_ratio
-      - extract_coefficients
+      - fit_rq_sfn
       - fit_tensor_quantile_regression
       - kfold_cv_points
       - kfold_cv_rows
       - mfqpca_check_params
       - mfqpca_compute_scores_between
+      - plot_loadings
       - reconstruct_scores_loadings
       - rotate_factors
+      - safe_rotate
       - select_npc
       - train_test_split_points
       - train_test_split_rows

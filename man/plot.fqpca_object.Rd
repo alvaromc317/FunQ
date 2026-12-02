@@ -4,12 +4,12 @@
 \alias{plot.fqpca_object}
 \title{Plot fqpca loading functions with ggplot2}
 \usage{
-\method{plot}{fqpca_object}(x, pve = 0.99, ...)
+\method{plot}{fqpca_object}(x, pve = 0.95, ...)
 }
 \arguments{
 \item{x}{An object output of the fqpca function.}
 
-\item{pve}{Percentage of explained variability to determine the number of components.}
+\item{pve}{Percentage of explained variability (between 0 and 1) used to select the number of components plotted. Set to NULL to plot all components.}
 
 \item{...}{Further arguments passed to or from other methods.}
 }

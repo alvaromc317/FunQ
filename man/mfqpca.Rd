@@ -15,7 +15,7 @@ mfqpca(
   splines.df = 10,
   splines.method = "conquer",
   tol = 0.01,
-  max.iters = 10,
+  max.iters = 20,
   verbose = FALSE,
   seed = NULL
 )
@@ -37,7 +37,7 @@ mfqpca(
 
 \item{splines.df}{Degrees of freedom for the splines.}
 
-\item{splines.method}{Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.}
+\item{splines.method}{Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver). With \code{'conquer'}, the within-level fit (which has no intercept) uses the dense \code{quantreg} solver.}
 
 \item{tol}{Tolerance on the convergence of the algorithm.}
 
@@ -77,7 +77,7 @@ c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
 
 # Add noise
 Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 
 results <- mfqpca(data = Y, group = group, npc.between = 1, npc.within=1, quantile.value = 0.5)
 }

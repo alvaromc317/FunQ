@@ -19,7 +19,6 @@ fqpca_cv_df(
   tol = 0.001,
   max.iters = 20,
   splines.method = "conquer",
-  penalized = FALSE,
   verbose.fqpca = FALSE,
   verbose.cv = TRUE,
   seed = NULL
@@ -36,7 +35,7 @@ fqpca_cv_df(
 
 \item{quantile.value}{The quantile considered.}
 
-\item{lambda.ridge}{Hyper parameter controlling the penalization on the second derivative of the splines. It has effect only with \code{penalized=TRUE} and \code{method='conquer'}.}
+\item{lambda.ridge}{Hyper parameter controlling the penalization on the second derivative of the splines. Values above 0 enable the penalty, which requires \code{splines.method = 'conquer'}. This functionality is experimental.}
 
 \item{n.folds}{Number of folds to be used on cross validation.}
 
@@ -52,9 +51,7 @@ fqpca_cv_df(
 
 \item{max.iters}{Maximum number of iterations.}
 
-\item{splines.method}{Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.}
-
-\item{penalized}{Boolean indicating if the smoothness should be controlled using a second derivative penalty. This functionality is experimental.}
+\item{splines.method}{Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver).}
 
 \item{verbose.fqpca}{Boolean indicating verbosity of the fqpca function.}
 
@@ -63,7 +60,7 @@ fqpca_cv_df(
 \item{seed}{Seed for the random generator number.}
 }
 \value{
-A list containing the matrix of scores, the matrix of loadings, and a secondary list with extra information.
+A list containing the error matrix (one row per value of \code{splines.df.grid}, one column per fold), the execution time, the grid, the criteria and the list of fitted models (empty if \code{return.models = FALSE}).
 }
 \description{
 Performs cross validation on degrees of freedom parameter of fqpca

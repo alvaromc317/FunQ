@@ -17,14 +17,14 @@ train_test_split(
 
 \item{criteria}{Criteria used to divide the data. Valid values are \code{'rows'}, which considers the division based on full rows, or \code{'points'}, which considers the division based on points within the matrix.}
 
-\item{train.pct}{Float number indicating the \% of rows used for training. This takes precedence over \code{train.size}.}
+\item{train.pct}{Float number indicating the \% of rows (\code{criteria='rows'}) or points (\code{criteria='points'}) used for training. This takes precedence over \code{train.size}.}
 
-\item{train.size}{Integer number indicating number of rows used for training. \code{train.size} is superseded by \code{train.pct}.}
+\item{train.size}{Integer number indicating the number of rows or points used for training. \code{train.size} is superseded by \code{train.pct}.}
 
 \item{seed}{Seed for the random generator number.}
 }
 \value{
-A list containing a matrix Y.train and a matrix Y.test
+A list containing a matrix Y.train and a matrix Y.test, plus the training row indices \code{train.idx} when \code{criteria='rows'}.
 }
 \description{
 Splits a given matrix into a train / test split based on two possible criteria: either based on the total number of rows or the total number of data points.

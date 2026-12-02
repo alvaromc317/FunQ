@@ -64,10 +64,22 @@ test_that('MFQPCA error checking works', {
   expect_error(mfqpca(data=Y, group=group, quantile.value=-0.1), "Expected a float number in \\(0, 1\\)")
   expect_error(mfqpca(data=Y, group=group, periodic="yes"), "Expected a Boolean value")
   expect_error(mfqpca(data=Y, group=group, npc.between=3, npc.within=3, splines.df=2), "Expected an integer number larger or equal than")
-  expect_error(mfqpca(data=Y, group=group, splines.method='invalid'), "Expected 'conquer' or 'quantreg'")
+  expect_error(mfqpca(data=Y, group=group, npc.between=1, npc.within=1, splines.df=3), "minimum for a cubic spline basis")
+
+  # Curves / subjects with fewer observed points than the components fail early
+  Y.sparse <- Y
+  Y.sparse[5, -1] <- NA
+  Y.sparse[5, 1] <- 0
+  expect_error(mfqpca(data=Y.sparse, group=group, npc.between=1, npc.within=2), "Rows 5 have fewer observed points than 'npc.within' \\(2\\)")
+  Y.sparse <- Y[-(3:10), ]
+  group.sparse <- group[-(3:10)]
+  Y.sparse[1:2, -1] <- NA
+  Y.sparse[1:2, 1] <- 0
+  expect_error(mfqpca(data=Y.sparse, group=group.sparse, npc.between=3, npc.within=1), "Subjects 1 have fewer observed points than 'npc.between' \\(3\\)")
+  expect_error(mfqpca(data=Y, group=group, splines.method='invalid'), "Expected 'conquer', 'quantreg' or 'quantreg.sparse'")
   expect_error(mfqpca(data=Y, group=group, tol=-1), "Expected a positive float number")
   expect_error(mfqpca(data=Y, group=group, max.iters=-1), "Expected an integer number >= 2")
-  expect_error(mfqpca(data=Y, group=group, seed=-1), "Expected a positive integer number or NULL")
+  expect_error(mfqpca(data=Y, group=group, seed=-1), "Expected a non-negative integer number or NULL")
 
   # Data structure checking
   df <- data.frame(a=1:5, b=1:5)
@@ -89,6 +101,17 @@ test_that('MFQPCA works with splines.method="quantreg"', {
   expect_s3_class(results, "mfqpca_object")
   expect_true(is.matrix(results$loadings.between))
   expect_true(is.matrix(results$loadings.within))
+})
+
+test_that('MFQPCA splines.method=quantreg.sparse matches splines.method=quantreg', {
+  data <- test_data_mfqpca()
+  Y <- data[[1]]
+  group <- data[[2]]
+
+  results.dense <- mfqpca(data=Y, group=group, npc.between=1, npc.within=1, quantile.value=0.5, splines.method="quantreg", seed=5, verbose=FALSE)
+  results.sparse <- mfqpca(data=Y, group=group, npc.between=1, npc.within=1, quantile.value=0.5, splines.method="quantreg.sparse", seed=5, verbose=FALSE)
+  expect_equal(results.sparse$loadings.between, results.dense$loadings.between, tolerance = 1e-6)
+  expect_equal(results.sparse$loadings.within, results.dense$loadings.within, tolerance = 1e-6)
 })
 
 test_that('MFQPCA algorithm works for extreme quantiles', {
@@ -115,6 +138,9 @@ test_that('MFQPCA algorithm predicts new data and errors on invalid newdata', {
   
   # Invalid predict calls
   expect_error(predict(results, newdata=matrix(NA, nrow=5, ncol=ncol(Y)), newdata.group=group[1:5]), "newdata contains no information")
+  expect_error(predict(results, newdata=Y[1:5, seq_len(ncol(Y) / 2)], newdata.group=group[1:5]), "does not match the model")
+  group.na <- group; group.na[3] <- NA
+  expect_error(mfqpca(data=Y, group=group.na, npc.between=1, npc.within=1), "cannot contain NA")
   expect_error(predict.mfqpca_object("not_an_object", newdata=Y, newdata.group=group), "must be of class mfqpca_object")
 })
 

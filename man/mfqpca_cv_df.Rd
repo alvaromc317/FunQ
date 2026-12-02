@@ -18,7 +18,7 @@ mfqpca_cv_df(
   criteria = "points",
   periodic = TRUE,
   splines.df.grid = c(5, 10, 15, 20),
-  tol = 0.001,
+  tol = 0.01,
   max.iters = 20,
   splines.method = "conquer",
   verbose.mfqpca = FALSE,
@@ -57,16 +57,16 @@ mfqpca_cv_df(
 
 \item{max.iters}{Maximum number of iterations.}
 
-\item{splines.method}{Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.}
+\item{splines.method}{Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver). With \code{'conquer'}, the within-level fit (which has no intercept) uses the dense \code{quantreg} solver.}
 
-\item{verbose.mfqpca}{Boolean indicating verbosity of the fqpca function.}
+\item{verbose.mfqpca}{Boolean indicating verbosity of the mfqpca function.}
 
 \item{verbose.cv}{Boolean indicating verbosity of the cross-validation process.}
 
 \item{seed}{Seed for the random generator number.}
 }
 \value{
-A list containing the matrices of scores, the matrices of loadings, and a secondary list with extra information.
+A list containing the error matrix (one row per value of \code{splines.df.grid}, one column per fold), the execution time, the grid, the criteria and the list of fitted models (empty if \code{return.models = FALSE}).
 }
 \description{
 Performs cross validation on degrees of freedom parameter of mfqpca
@@ -92,7 +92,7 @@ pcw <- cos(seq(0, 2*pi, length.out = n.time))
 Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
 c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
 Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 
 cv_results <- mfqpca_cv_df(data = Y, group = group,  splines.df.grid = c(5, 10, 15), n.folds = 2)
 

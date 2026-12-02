@@ -85,7 +85,7 @@ To reconstruct the curves or compute fitted values, use the S3 method `fitted()`
 
 ```{r}
 # Reconstruct training curves using all components
-Y.fitted <- fitted(model_fqpca)
+Y.fitted <- fitted(model_fqpca, pve = NULL)
 
 # Reconstruct curves to achieve 95% proportion of variance explained (PVE)
 Y.fitted.95 <- fitted(model_fqpca, pve = 0.95)
@@ -108,7 +108,7 @@ new_scores <- predict(model_fqpca, newdata = Y.new)
 The package provides two methods to control the smoothness of the estimated loading functions:
 
 1. **Spline Degrees of Freedom**: Set directly using the `splines.df` argument.
-2. **Second Derivative Penalty (Experimental)**: Set `penalized = TRUE` and supply a positive `lambda.ridge` value. This is solved using the `conquer` package.
+2. **Second Derivative Penalty (Experimental)**: Supply a positive `lambda.ridge` value (requires `splines.method = "conquer"`).
 
 ```{r}
 # Fit using a second-derivative ridge penalty
@@ -116,7 +116,6 @@ model_penalized <- fqpca(
   data = Y,
   npc = 2,
   quantile.value = 0.5,
-  penalized = TRUE,
   lambda.ridge = 1e-4,
   splines.method = "conquer",
   periodic = FALSE,

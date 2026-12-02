@@ -64,8 +64,8 @@ check_flag <- function(x, name)
 #' @return No return
 check_splines_method <- function(x)
 {
-  if (!is.character(x) || length(x) != 1 || !x %in% c("conquer", "quantreg")) {
-    stop("Invalid input for 'splines.method': '", x, "'. Expected 'conquer' or 'quantreg'.")
+  if (!is.character(x) || length(x) != 1 || !x %in% c("conquer", "quantreg", "quantreg.sparse")) {
+    stop("Invalid input for 'splines.method': '", x, "'. Expected 'conquer', 'quantreg' or 'quantreg.sparse'.")
   }
 }
 
@@ -101,14 +101,14 @@ check_positive_float <- function(x, name)
   }
 }
 
-#' @title Check that the seed is a positive integer or NULL
+#' @title Check that the seed is a non-negative integer or NULL
 #' @param seed The value to check.
 #' @return No return
 check_seed <- function(seed)
 {
   if (!(is.null(seed) || (is.numeric(seed) && length(seed) == 1 &&
-                          seed %% 1 == 0 && seed > 0))) {
-    stop("Invalid input for 'seed': ", seed, ". Expected a positive integer number or NULL.")
+                          seed %% 1 == 0 && seed >= 0))) {
+    stop("Invalid input for 'seed': ", seed, ". Expected a non-negative integer number or NULL.")
   }
 }
 
@@ -120,9 +120,8 @@ check_seed <- function(seed)
 #' @param quantile.value The quantile considered.
 #' @param periodic Boolean indicating if the data is expected to be periodic (start coincides with end) or not.
 #' @param splines.df Degrees of freedom for the splines.
-#' @param splines.method Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.
-#' @param penalized Boolean indicating if the smoothness should be controlled using a second derivative penalty. This functionality is experimental and is much slower than the control of the smoothness using the degrees of freedom.
-#' @param lambda.ridge  Hyper parameter controlling the penalization on the second derivative of the splines. It has effect only with \code{penalized=TRUE}.
+#' @param splines.method Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver).
+#' @param lambda.ridge Hyper parameter controlling the penalization on the second derivative of the splines. Values above 0 enable the penalty, which requires \code{splines.method = 'conquer'}.
 #' @param tol Tolerance on the convergence of the algorithm.
 #' @param max.iters Maximum number of iterations.
 #' @param verbose Boolean indicating the verbosity.
@@ -134,7 +133,6 @@ check_fqpca_params <- function(
     periodic,
     splines.df,
     splines.method,
-    penalized,
     lambda.ridge,
     tol,
     max.iters,
@@ -145,20 +143,20 @@ check_fqpca_params <- function(
   check_quantile_value(quantile.value)
   check_flag(periodic, 'periodic')
 
-  # Check 'splines.df': integer positive number, larger than 'npc'
+  # Check 'splines.df': integer number, larger than 'npc' and than the cubic spline minimum
   if (!is.numeric(splines.df) || length(splines.df) != 1 ||
-      splines.df %% 1 != 0 || splines.df < npc) {
+      splines.df %% 1 != 0 || splines.df < max(npc, 4)) {
     stop(
       "Invalid input for 'splines.df': ",
       splines.df,
       ". Expected an integer number larger or equal than 'npc' (",
       npc,
-      ").")
+      ") and than 4 (minimum for a cubic spline basis).")
   }
 
   check_splines_method(splines.method)
-  check_flag(penalized, 'penalized')
   check_nonnegative_number(lambda.ridge, 'lambda.ridge')
+  if(lambda.ridge > 0 && splines.method != 'conquer'){stop("lambda.ridge > 0 requires splines.method = 'conquer'.")}
   check_positive_float(tol, 'tol')
   check_iters(max.iters, 'max.iters')
   check_flag(verbose, 'verbose')
@@ -172,7 +170,7 @@ check_fqpca_params <- function(
 #' @param quantile.value The quantile considered.
 #' @param periodic Boolean indicating if the data is expected to be periodic (start coincides with end) or not.
 #' @param splines.df Degrees of freedom for the splines.
-#' @param splines.method Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.
+#' @param splines.method Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver).
 #' @param tol Tolerance on the convergence of the algorithm.
 #' @param max.iters Maximum number of iterations.
 #' @param verbose Boolean indicating the verbosity.
@@ -195,17 +193,17 @@ mfqpca_check_params <- function(
   check_quantile_value(quantile.value)
   check_flag(periodic, 'periodic')
 
-  # Check 'splines.df': integer positive number, larger than both npc values
+  # Check 'splines.df': integer number, larger than both npc values and than the cubic spline minimum
   if (!is.numeric(splines.df) || length(splines.df) != 1 ||
-      splines.df %% 1 != 0 || splines.df < npc.between || splines.df < npc.within) {
+      splines.df %% 1 != 0 || splines.df < max(npc.between, npc.within, 4)) {
     stop(
       "Invalid input for 'splines.df': ",
       splines.df,
       ". Expected an integer number larger or equal than 'npc.between' (",
       npc.between,
-      ") and 'npc.within' (",
+      "), 'npc.within' (",
       npc.within,
-      ").")
+      ") and 4 (minimum for a cubic spline basis).")
   }
 
   check_splines_method(splines.method)
@@ -228,8 +226,11 @@ coerce_functional_input <- function(
     colname = NULL,
     group = NULL)
 {
-  # Helper function to check that the length of group matches a given number of rows
+  # Helper function to check that group has no NA and its length matches a given number of rows
   check_group_length <- function(grp, n) {
+    if (anyNA(grp)) {
+      stop("'group' cannot contain NA values.")
+    }
     if (length(grp) != n) {
       stop(
         "Length of 'group' (",
@@ -298,8 +299,30 @@ coerce_functional_input <- function(
   stop("Data is not a matrix, 'tf' object, or data.frame. Cannot process the input data.")
 }
 
+#' @title Check that every curve (or subject) has enough observed points
+#' @description Fails early, naming the offending rows or subjects, when any curve has fewer observed points than the number of components; otherwise the score regression fails inside the fitting loop with a less informative error.
+#' @param Y.mask Logical \eqn{(N \times T)} matrix indicating the observed points.
+#' @param npc The required minimum number of observed points.
+#' @param name The parameter name used in the error message.
+#' @param group Optional grouping vector. If provided, observed points are counted per subject instead of per row.
+#' @return No return
+check_observed_points <- function(Y.mask, npc, name = 'npc', group = NULL)
+{
+  counts <- rowSums(Y.mask)
+  if (!is.null(group)) {counts <- tapply(counts, group, sum)}
+  bad <- which(counts < npc)
+  if (length(bad) > 0) {
+    ids <- if (is.null(group)) bad else names(counts)[bad]
+    stop(
+      if (is.null(group)) "Rows " else "Subjects ",
+      paste(ids[seq_len(min(10, length(ids)))], collapse = ", "),
+      if (length(ids) > 10) ", ..." else "",
+      " have fewer observed points than '", name, "' (", npc, ").")
+  }
+}
+
 #' @title Checks input regressors
-#' @description Checks that regressors is valid and formats it.
+#' @description Checks that regressors is a numeric matrix without NA values and formats it. Constant columns are rejected by the fitting functions, not here, so that prediction on a single row or a subset works.
 #' @param regressors An \eqn{(N \times P)} matrix
 #' @return The prepared regressors matrix
 check_regressors <- function(regressors)
@@ -312,14 +335,6 @@ check_regressors <- function(regressors)
   }
   if (any(is.na(regressors))) {
     stop("regressors cannot contain NA values.")
-  }
-
-  col_variances <- apply(regressors, 2, stats::var)
-  zero_var_count <- sum(col_variances <= 1e-8)
-
-  # Stop if any column is constant
-  if (zero_var_count >= 1) {
-    stop("regressors cannot contain constant columns.")
   }
   names.regressors <- colnames(regressors)
   regressors <- unname(regressors)

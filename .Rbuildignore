@@ -9,3 +9,5 @@
 ^additional_32_33_tests\.md$
 ^docs$
 ^_pkgdown\.yml$
+^\.claude$
+^pkgdown$

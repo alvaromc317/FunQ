@@ -18,6 +18,7 @@ mfqpca_compute_scores_between <- function(
     loadings,
     quantile.value)
 {
+  if(ncol(Y) != nrow(loadings)){stop('Number of time points in Y (', ncol(Y), ') does not match the model (', nrow(loadings), ').')}
   unique.subjects <- unique(group)
   n.subjects <- length(unique.subjects)
   npc <- ncol(loadings)
@@ -28,41 +29,16 @@ mfqpca_compute_scores_between <- function(
 
   for(idx.g in seq_len(n.subjects))
   {
-    subj_id <- unique.subjects[idx.g]
-    subj_rows <- subject_indices[[as.character(subj_id)]]
+    subj_rows <- subject_indices[[as.character(unique.subjects[idx.g])]]
 
-    Y.subject <- Y[subj_rows, , drop = FALSE]
-    Y.subject.mask <- Y.mask[subj_rows, , drop = FALSE]
-
-    # Pre-calculate total observations for pre-allocation
-    total_obs <- sum(Y.subject.mask)
-
-    if (total_obs > 0) {
-      # Pre-allocate vectors to avoid growing
-      Y.vector <- numeric(total_obs)
-      loadings.obs <- matrix(0, total_obs, npc)
-      intercept.obs <- numeric(total_obs)
-
-      # Fill pre-allocated vectors
-      obs_idx <- 1
-      for (row_idx in seq_len(nrow(Y.subject))) {
-        mask_row <- Y.subject.mask[row_idx, ]
-        obs_cols <- which(mask_row)
-        n_obs <- length(obs_cols)
-
-        if (n_obs > 0) {
-          end_idx <- obs_idx + n_obs - 1
-          Y.vector[obs_idx:end_idx] <- Y.subject[row_idx, obs_cols]
-          loadings.obs[obs_idx:end_idx, ] <- loadings[obs_cols, , drop = FALSE]
-          intercept.obs[obs_idx:end_idx] <- intercept[obs_cols]
-          obs_idx <- end_idx + 1
-        }
-      }
-
-      Y.vector <- Y.vector - intercept.obs
-      if(length(Y.vector) < ncol(loadings.obs)){stop('All subject must have a larger number of timepoints than npcs.')}
-      scores[idx.g, ] <- quantreg::rq.fit.br(y = Y.vector, x = loadings.obs, tau = quantile.value)$coefficients
-    }
+    # Stack the subject's observed points row by row (transposing makes the
+    # column-major indexing walk each row's observed time points in order)
+    obs.mask <- t(Y.mask[subj_rows, , drop = FALSE])
+    if(!any(obs.mask)){next}
+    obs.time <- row(obs.mask)[obs.mask]
+    Y.vector <- t(Y[subj_rows, , drop = FALSE])[obs.mask] - intercept[obs.time]
+    if(length(Y.vector) < npc){stop('Every subject must have at least as many observed points as npc.between.')}
+    scores[idx.g, ] <- quantreg::rq.fit.br(y = Y.vector, x = loadings[obs.time, , drop = FALSE], tau = quantile.value)$coefficients
   }
   return(scores)
 }
@@ -79,7 +55,7 @@ mfqpca_compute_scores_between <- function(
 #' @param quantile.value The quantile considered.
 #' @param periodic Boolean indicating if the data is expected to be periodic (start coincides with end) or not.
 #' @param splines.df Degrees of freedom for the splines.
-#' @param splines.method Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.
+#' @param splines.method Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver). With \code{'conquer'}, the within-level fit (which has no intercept) uses the dense \code{quantreg} solver.
 #' @param tol Tolerance on the convergence of the algorithm.
 #' @param max.iters Maximum number of iterations.
 #' @param verbose Boolean indicating the verbosity.
@@ -110,7 +86,7 @@ mfqpca_compute_scores_between <- function(
 #'
 #' # Add noise
 #' Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-#' Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+#' Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 #'
 #' results <- mfqpca(data = Y, group = group, npc.between = 1, npc.within=1, quantile.value = 0.5)
 mfqpca <- function(
@@ -124,7 +100,7 @@ mfqpca <- function(
     splines.df = 10,
     splines.method = 'conquer',
     tol = 1e-2,
-    max.iters = 10,
+    max.iters = 20,
     verbose = FALSE,
     seed = NULL)
 {
@@ -160,12 +136,12 @@ mfqpca <- function(
   if(!is.null(seed)){set.seed(seed)}
 
   # Step 1: Initialize values
-  n.obs <- nrow(Y)
   n.time <- dim(Y)[2]
   Y.axis <- seq(0, 1, length.out = n.time)
   Y.mask <- !is.na(Y)
-  Y.list <- lapply(seq_len(n.obs), function(j) Y[j, Y.mask[j, ]])
-  Y.vector <- unlist(Y.list, use.names = FALSE)
+  check_observed_points(Y.mask, npc.within, 'npc.within')
+  check_observed_points(Y.mask, npc.between, 'npc.between', group = group)
+  Y.vector <- t(Y)[t(Y.mask)]
   function.warnings <- list(
     splines.between = FALSE,
     scores.between = FALSE,
@@ -183,236 +159,127 @@ mfqpca <- function(
     Boundary.knots = c(min(Y.axis), max(Y.axis)))
   n.basis <- ncol(spline.basis)
 
-  i <- 1
-  loop.start.time <- Sys.time()
-
   partial.execution.time <- list(
     scores.between = NULL,
     scores.within = NULL,
     splines.between = NULL,
     splines.within = NULL)
 
-  # Between level
+  # Random initialization of both levels; from iteration 2 on the loadings come from the spline fits
   spline.coefficients.between <- matrix(stats::rnorm(n.basis * (npc.between+1), mean = 0, sd = 1), nrow=n.basis, ncol=npc.between+1)
   loadings_list <- spline.basis %*% spline.coefficients.between
-  intercept <- loadings_list[, 1]
-  loadings.between <- loadings_list[, -1, drop=FALSE]
-  scores.between <- mfqpca_compute_scores_between(
-    Y=Y,
-    Y.mask=Y.mask,
-    group=group,
-    intercept=intercept,
-    loadings=loadings.between,
-    quantile.value=quantile.value)
-  scores.between.full <- scores.between[match(group, unique(group)), , drop=FALSE]
-
-  # Residuals
-  Y.between.fitted <- sweep(
-    scores.between.full %*% t(loadings.between),
-    MARGIN = 2,
-    STATS = intercept,
-    FUN = "+")
-  Y.within <- Y - Y.between.fitted
-
-  # Within level
+  intercept.new <- loadings_list[, 1]
+  loadings.between.new <- loadings_list[, -1, drop=FALSE]
   spline.coefficients.within <- matrix(stats::rnorm(n.basis * (npc.within), mean = 0, sd = 1), nrow=n.basis, ncol=npc.within)
-  loadings.within <- spline.basis %*% spline.coefficients.within
-  scores.within <- compute_scores(
-    Y=Y.within,
-    Y.mask=Y.mask,
-    loadings=loadings.within,
-    quantile.value=quantile.value)
+  loadings.within.new <- spline.basis %*% spline.coefficients.within
 
-  # Rotation
-  rotation.result <- try(rotate_factors(scores=scores.between, loadings=loadings.between, intercept=intercept), silent = FALSE)
-  if(inherits(rotation.result, "try-error"))
-  {
-    warning('Iteration 1. Failed between level rotation process. Skipping rotation on this iteration.')
-    function.warnings$rotation <- TRUE
-    rotation.result <- list(
-      scores=scores.between,
-      intercept=intercept,
-      loadings=loadings.between,
-      rotation.matrix=diag(npc.between))
-  }
-  intercept = rotation.result$intercept
-  loadings.between <- rotation.result$loadings
-  scores.between <- rotation.result$scores
-  scores.between.full <- scores.between[match(group, unique(group)), , drop=FALSE]
-  rotation.matrix.between <- rotation.result$rotation.matrix
-
-  rotation.result <- try(rotate_factors(scores=scores.within, loadings=loadings.within), silent = FALSE)
-  if(inherits(rotation.result, "try-error"))
-  {
-    warning('Iteration 1. Failed within level rotation process. Skipping rotation on this iteration.')
-    function.warnings$rotation <- TRUE
-    rotation.result <- list(scores=scores.within, loadings=loadings.within, rotation.matrix=diag(npc.within))
-  }
-  loadings.within <- rotation.result$loadings
-  scores.within <- rotation.result$scores
-  rotation.matrix.within <- rotation.result$rotation.matrix
-
-  # Compute objective value function
-  objective.function <- compute_objective_value(
-    quantile.value=quantile.value,
-    Y=Y,
-    scores=cbind(scores.between.full, scores.within),
-    intercept=intercept,
-    loadings=cbind(loadings.between, loadings.within))
-  objective.function.array <- objective.function
-
-  loop.execution.time <- difftime(Sys.time(), loop.start.time, units = 'secs')
-
-  if(verbose)
-  {
-    message(
-      format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-      '. Iteration: ', 1, ' completed in ', round(loop.execution.time, 3), ' seconds', '\n',
-      'Objective function   i   value: ', round(objective.function.array[1], 4), '\n',
-      '____________________________________________________________')
-  }
-
-  convergence = FALSE
-  for(i in 2:max.iters)
+  objective.function.array <- numeric(0)
+  convergence <- FALSE
+  # Each iteration works on *.new values and only commits them once every step
+  # succeeded, so a failure leaves the previous iteration's results in place
+  for(i in seq_len(max.iters))
   {
     loop.start.time <- Sys.time()
 
-    # Snapshot the previous iteration state so it can be fully restored if any step fails
-    spline.coefficients.between.prev <- spline.coefficients.between
-    intercept.prev <- intercept
-    loadings.between.prev <- loadings.between
-    scores.between.prev <- scores.between
-    scores.between.full.prev <- scores.between.full
-    spline.coefficients.within.prev <- spline.coefficients.within
-    loadings.within.prev <- loadings.within
-    scores.within.prev <- scores.within
-
     # Between level
-    tmp <- Sys.time()
-    spline.coefficients.between <- try(fit_tensor_quantile_regression(
-      Y.vector=Y.vector,
-      Y.mask=Y.mask,
-      scores=scores.between.full,
-      spline.basis=spline.basis,
-      quantile.value=quantile.value,
-      method=splines.method), silent = FALSE)
-    partial.execution.time$splines.between <- c(partial.execution.time$splines.between, as.numeric(difftime(Sys.time(), tmp, units = 'secs')))
-    if(!is.matrix(spline.coefficients.between))
+    if(i > 1)
     {
-      warning('Iteration ', i, '. Failed computation of between level spline coefficients. Providing results from previous iteration.')
-      function.warnings$splines.between <- TRUE
-      spline.coefficients.between <- spline.coefficients.between.prev
-      break
+      tmp <- Sys.time()
+      spline.coefficients.between <- try(fit_tensor_quantile_regression(
+        Y.vector=Y.vector,
+        Y.mask=Y.mask,
+        scores=scores.between.full,
+        spline.basis=spline.basis,
+        quantile.value=quantile.value,
+        method=splines.method), silent = FALSE)
+      partial.execution.time$splines.between <- c(partial.execution.time$splines.between, as.numeric(difftime(Sys.time(), tmp, units = 'secs')))
+      if(!is.matrix(spline.coefficients.between))
+      {
+        warning('Iteration ', i, '. Failed computation of between level spline coefficients. Providing results from previous iteration.')
+        function.warnings$splines.between <- TRUE
+        break
+      }
+      loadings_list <- compute_loadings(spline.basis = spline.basis, spline.coefficients = spline.coefficients.between)
+      intercept.new <- loadings_list$intercept
+      loadings.between.new <- loadings_list$loadings
     }
 
-    loadings_list <- compute_loadings(spline.basis = spline.basis, spline.coefficients = spline.coefficients.between)
-    intercept <- loadings_list$intercept
-    loadings.between <- loadings_list$loadings
-
     tmp <- Sys.time()
-    scores.between <- try(mfqpca_compute_scores_between(
+    scores.between.new <- try(mfqpca_compute_scores_between(
       Y=Y,
       Y.mask=Y.mask,
       group=group,
-      intercept=intercept,
-      loadings=loadings.between,
+      intercept=intercept.new,
+      loadings=loadings.between.new,
       quantile.value=quantile.value), silent = FALSE)
     partial.execution.time$scores.between <- c(partial.execution.time$scores.between, as.numeric(difftime(Sys.time(), tmp, units = 'secs')))
-    if(!is.matrix(scores.between))
+    if(!is.matrix(scores.between.new))
     {
+      if(i == 1){stop('Iteration 1. Failed computation of between level scores')}
       warning('Iteration ', i, '. Failed computation of between level scores. Providing results from previous iteration.')
       function.warnings$scores.between <- TRUE
-      spline.coefficients.between <- spline.coefficients.between.prev
-      intercept <- intercept.prev
-      loadings.between <- loadings.between.prev
-      scores.between <- scores.between.prev
       break
     }
 
-    scores.between.full <- scores.between[match(group, unique(group)), , drop=FALSE]
-
     # Compute residuals
     Y.between.fitted <- sweep(
-      scores.between.full %*% t(loadings.between),
+      scores.between.new[match(group, unique(group)), , drop=FALSE] %*% t(loadings.between.new),
       MARGIN = 2,
-      STATS = intercept,
+      STATS = intercept.new,
       FUN = "+")
     Y.within <- Y - Y.between.fitted
 
     # Within level
-    tmp <- Sys.time()
-    Y.within.vector <- unlist(lapply(seq_len(n.obs), function(j) Y.within[j, Y.mask[j, ]]), use.names = FALSE)
-    spline.coefficients.within <- try(fit_tensor_quantile_regression(
-      Y.vector=Y.within.vector,
-      Y.mask=Y.mask,
-      scores=scores.within,
-      spline.basis=spline.basis,
-      quantile.value=quantile.value,
-      method=splines.method,
-      intercept=FALSE), silent = FALSE)
-    partial.execution.time$splines.within <- c(partial.execution.time$splines.within, as.numeric(difftime(Sys.time(), tmp, units = 'secs')))
-    if(!is.matrix(spline.coefficients.within))
+    if(i > 1)
     {
-      warning('Iteration ', i, '. Failed computation of within level spline coefficients. Providing results from previous iteration.')
-      function.warnings$splines.within <- TRUE
-      spline.coefficients.between <- spline.coefficients.between.prev
-      intercept <- intercept.prev
-      loadings.between <- loadings.between.prev
-      scores.between <- scores.between.prev
-      scores.between.full <- scores.between.full.prev
-      spline.coefficients.within <- spline.coefficients.within.prev
-      break
+      tmp <- Sys.time()
+      Y.within.vector <- t(Y.within)[t(Y.mask)]
+      spline.coefficients.within <- try(fit_tensor_quantile_regression(
+        Y.vector=Y.within.vector,
+        Y.mask=Y.mask,
+        scores=scores.within,
+        spline.basis=spline.basis,
+        quantile.value=quantile.value,
+        method=splines.method,
+        intercept=FALSE), silent = FALSE)
+      partial.execution.time$splines.within <- c(partial.execution.time$splines.within, as.numeric(difftime(Sys.time(), tmp, units = 'secs')))
+      if(!is.matrix(spline.coefficients.within))
+      {
+        warning('Iteration ', i, '. Failed computation of within level spline coefficients. Providing results from previous iteration.')
+        function.warnings$splines.within <- TRUE
+        break
+      }
+      loadings.within.new <- spline.basis %*% spline.coefficients.within
     }
 
-    loadings.within <- spline.basis %*% spline.coefficients.within
-
     tmp <- Sys.time()
-    scores.within <- try(compute_scores(
+    scores.within.new <- try(compute_scores(
       Y=Y.within,
       Y.mask=Y.mask,
-      loadings=loadings.within,
+      loadings=loadings.within.new,
       quantile.value=quantile.value), silent = FALSE)
     partial.execution.time$scores.within <- c(partial.execution.time$scores.within, as.numeric(difftime(Sys.time(), tmp, units = 'secs')))
-    if(!is.matrix(scores.within))
+    if(!is.matrix(scores.within.new))
     {
+      if(i == 1){stop('Iteration 1. Failed computation of within level scores')}
       warning('Iteration ', i, '. Failed computation of within level scores. Providing results from previous iteration.')
       function.warnings$scores.within <- TRUE
-      spline.coefficients.between <- spline.coefficients.between.prev
-      intercept <- intercept.prev
-      loadings.between <- loadings.between.prev
-      scores.between <- scores.between.prev
-      scores.between.full <- scores.between.full.prev
-      spline.coefficients.within <- spline.coefficients.within.prev
-      loadings.within <- loadings.within.prev
-      scores.within <- scores.within.prev
       break
     }
 
     # Rotation
-    rotation.result <- try(rotate_factors(scores=scores.between, loadings=loadings.between, intercept=intercept), silent = FALSE)
-    if(inherits(rotation.result, "try-error"))
-    {
-      warning('Iteration ', i, '. Failed between level rotation process. Skipping rotation on this iteration.')
-      function.warnings$rotation <- TRUE
-      rotation.result <- list(
-        scores=scores.between,
-        intercept=intercept,
-        loadings=loadings.between,
-        rotation.matrix=diag(npc.between))
-    }
-    intercept = rotation.result$intercept
+    rotation.result <- safe_rotate(scores=scores.between.new, loadings=loadings.between.new, intercept=intercept.new,
+      warning.message=paste0('Iteration ', i, '. Failed between level rotation process. Skipping rotation on this iteration.'))
+    function.warnings$rotation <- function.warnings$rotation || rotation.result$failed
+    intercept <- rotation.result$intercept
     loadings.between <- rotation.result$loadings
     scores.between <- rotation.result$scores
     scores.between.full <- scores.between[match(group, unique(group)), , drop=FALSE]
     rotation.matrix.between <- rotation.result$rotation.matrix
 
-    rotation.result <- try(rotate_factors(scores=scores.within, loadings=loadings.within), silent = FALSE)
-    if(inherits(rotation.result, "try-error"))
-    {
-      warning('Iteration ', i, '. Failed within level rotation process. Skipping rotation on this iteration.')
-      function.warnings$rotation <- TRUE
-      rotation.result <- list(scores=scores.within, loadings=loadings.within, rotation.matrix=diag(npc.within))
-    }
+    rotation.result <- safe_rotate(scores=scores.within.new, loadings=loadings.within.new,
+      warning.message=paste0('Iteration ', i, '. Failed within level rotation process. Skipping rotation on this iteration.'))
+    function.warnings$rotation <- function.warnings$rotation || rotation.result$failed
     loadings.within <- rotation.result$loadings
     scores.within <- rotation.result$scores
     rotation.matrix.within <- rotation.result$rotation.matrix
@@ -426,8 +293,11 @@ mfqpca <- function(
       loadings=cbind(loadings.between, loadings.within))
     objective.function.array <- c(objective.function.array, objective.function)
 
-    convergence.criteria <- abs(objective.function.array[i] - objective.function.array[i-1])
-    if(convergence.criteria < tol){convergence = TRUE}
+    if(i > 1)
+    {
+      convergence.criteria <- abs(objective.function.array[i] - objective.function.array[i-1])
+      if(convergence.criteria < tol){convergence = TRUE}
+    }
 
     # Measure computation time
     loop.execution.time <- difftime(Sys.time(), loop.start.time, units = 'secs')
@@ -437,9 +307,9 @@ mfqpca <- function(
       message(
         format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
         '. Iteration ', i, ' completed in ', round(loop.execution.time, 3), ' seconds', '\n',
-        'Objective function (i-1) value: ', round(objective.function.array[i-1], 4), '\n',
+        if(i > 1){paste0('Objective function (i-1) value: ', round(objective.function.array[i-1], 4), '\n')},
         'Objective function   i   value: ', round(objective.function.array[i], 4), '\n',
-        'Convergence criteria value    : ', round(convergence.criteria, 4), '\n',
+        if(i > 1){paste0('Convergence criteria value    : ', round(convergence.criteria, 4), '\n')},
         '____________________________________________________________')
     }
 
@@ -454,9 +324,11 @@ mfqpca <- function(
     }
   }
 
-  if(verbose && convergence){message("\u2705 Algorithm converged succesfully")}
+  if(verbose && convergence){message("\u2705 Algorithm converged successfully")}
 
-  if(i == max.iters && !convergence && !function.warnings$diverging.loop){warning('\u274C Algorithm reached maximum number of iterations without convergence. Consider increasing the value of max.iters parameter')}
+  # Iterations whose results are returned: a failed step breaks before appending its objective value
+  n.iters <- length(objective.function.array)
+  if(n.iters == max.iters && !convergence && !function.warnings$diverging.loop){warning('\u274C Algorithm reached maximum number of iterations without convergence. Consider increasing the value of max.iters parameter')}
 
   # Compute explained variability
   pve.between <- explained_variance_ratio(scores.between)
@@ -480,10 +352,8 @@ mfqpca <- function(
       execution.time = global.execution.time,
       rotation.matrix.between = rotation.matrix.between,
       rotation.matrix.within = rotation.matrix.within,
-      spline.coefficients.between = spline.coefficients.between,
-      spline.coefficients.within = spline.coefficients.within,
       spline.basis = spline.basis,
-      n.iters = i,
+      n.iters = n.iters,
       partial.execution.time = partial.execution.time,
       inputs = inputs), class = "mfqpca_object")
 
@@ -493,8 +363,8 @@ mfqpca <- function(
 # ADDITIONAL FUNCTIONS --------------------------------------------------------
 
 #' @title Predict mfqpca scores
-#' @description S3 method for class 'mfqpca_object' Given a new matrix Y, predicts the value of the scores associated to the given matrix.
-#' @param object An object output of the fqpca function.
+#' @description S3 method for class 'mfqpca_object'. Given a new matrix Y, predicts the value of the scores associated to the given matrix.
+#' @param object An object output of the mfqpca function.
 #' @param newdata The N by T matrix of observed time instants to be tested
 #' @param newdata.group An N dimensional array indicating the hierarchical structure of the data. Elements in the array with the same value indicate they are repeated measures of the same individual.
 #' @param ... further arguments passed to or from other methods.
@@ -522,7 +392,7 @@ mfqpca <- function(
 #' Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
 #' c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
 #' Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-#' Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+#' Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 #'
 #' results <- mfqpca(data = Y, group=group, npc.between = 1, npc.within=1, quantile.value = 0.5)
 #' predictions <- predict(object = results, newdata = Y[101:150,], newdata.group = group[101:150])
@@ -567,11 +437,11 @@ predict.mfqpca_object <- function(object, newdata, newdata.group, ...)
 
 #' @title Fit Yhat
 #' @description S3 method for class 'mfqpca_object'. Given an mfqpca_object model, estimates Yhat for different pve values.
-#' @param object An object output of the fqpca function.
+#' @param object An object output of the mfqpca function.
 #' @param pve.between Percentage of explained variability (between 0 and 1) used to select the number of between level components in Yhat estimation. Set to NULL to use all components.
 #' @param pve.within Percentage of explained variability (between 0 and 1) used to select the number of within level components in Yhat estimation. Set to NULL to use all components.
 #' @param ... further arguments passed to or from other methods.
-#' @return The normalized matrix of scores.
+#' @return The matrix of fitted values.
 #' @export
 #' @examples
 #'
@@ -595,7 +465,7 @@ predict.mfqpca_object <- function(object, newdata, newdata.group, ...)
 #' Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
 #' c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
 #' Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-#' Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+#' Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 #'
 #' results <- mfqpca(data = Y, group=group, npc.between = 1, npc.within=1, quantile.value = 0.5)
 #' Yhat <- fitted(object = results, pve.between=0.95, pve.within=0)
@@ -620,15 +490,14 @@ fitted.mfqpca_object <- function(object, pve.between=0.95, pve.within=0.95, ...)
   return(Y.fitted)
 }
 
-#' @title Plot fqpca loading functions with ggplot2
-#' @description S3 method for class 'fqpca_object'. Given a fqpca object, plot
+#' @title Plot mfqpca loading functions with ggplot2
+#' @description S3 method for class 'mfqpca_object'. Given a mfqpca object, plot
 #'              the loading functions using ggplot2 facets.
-#' @param x An object output of the fqpca function.
-#' @param pve.between Percentage of explained variability to determine the number of components.
-#' @param pve.within Percentage of explained variability to determine the number of components.
+#' @param x An object output of the mfqpca function.
+#' @param pve.between Percentage of explained variability (between 0 and 1) used to select the number of between level components plotted. Set to NULL to plot all components.
+#' @param pve.within Percentage of explained variability (between 0 and 1) used to select the number of within level components plotted. Set to NULL to plot all components.
 #' @param ... Further arguments passed to or from other methods.
-#' @return A ggplot object plotting the intercept and FQPC curves.
-#' @importFrom rlang .data
+#' @return A ggplot object plotting the intercept and the between and within level MFQPC curves.
 #' @export
 #' @examples
 #' n.individuals <- 20
@@ -652,7 +521,7 @@ fitted.mfqpca_object <- function(object, pve.between=0.95, pve.within=0.95, ...)
 #' c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE) +
 #' matrix(seq(1, 10, length.out=n.time), nrow = N, ncol=n.time, byrow = TRUE)
 #' Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-#' Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+#' Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 #'
 #' results <- mfqpca(
 #'    data = Y, group=group, npc.between = 1, npc.within=1, quantile.value = 0.5,
@@ -666,67 +535,15 @@ plot.mfqpca_object <- function(x, pve.between = 0.95, pve.within = 0.95, ...)
   n.components.between <- select_npc(scores = x$scores.between, pve = pve.between)
   n.components.within  <- select_npc(scores = x$scores.within, pve = pve.within)
 
-  intercept <- x$intercept
-
-  # Intercept data frame
-  intercept_df <- data.frame(
-    Time = seq_along(intercept),
-    Loading = intercept,
-    Component = "Intercept",
-    stringsAsFactors = FALSE)
-
-  # Between components
-  loadings.between <- x$loadings.between
-  if (is.null(loadings.between) || n.components.between <= 0) {
-    fqpc_between_df <- data.frame(
-      Time = integer(0),
-      Loading = numeric(0),
-      Component = character(0),
-      stringsAsFactors = FALSE)
-    n.components.between <- 0
-  } else {
-    loadings.between.filter <- loadings.between[, seq_len(n.components.between), drop = FALSE]
-    fqpc_between_df <- data.frame(
-      Time = rep(seq_len(nrow(loadings.between.filter)), times = ncol(loadings.between.filter)),
-      Loading = as.vector(loadings.between.filter),
-      Component = rep(paste0("MFQPC Between ", seq_len(ncol(loadings.between.filter))), each = nrow(loadings.between.filter)),
-      stringsAsFactors = FALSE)
-  }
-
-  # Within components
-  loadings.within <- x$loadings.within
-  if (is.null(loadings.within) || n.components.within <= 0) {
-    fqpc_within_df <- data.frame(
-      Time = integer(0),
-      Loading = numeric(0),
-      Component = character(0),
-      stringsAsFactors = FALSE)
-    n.components.within <- 0
-  } else {
-    loadings.within.filter <- loadings.within[, seq_len(n.components.within), drop = FALSE]
-    fqpc_within_df <- data.frame(
-      Time = rep(seq_len(nrow(loadings.within.filter)), times = ncol(loadings.within.filter)),
-      Loading = as.vector(loadings.within.filter),
-      Component = rep(paste0("MFQPC Within ", seq_len(ncol(loadings.within.filter))), each = nrow(loadings.within.filter)),
-      stringsAsFactors = FALSE)
-  }
-
-  # Combine data
-  plot_data <- rbind(intercept_df, fqpc_between_df, fqpc_within_df)
-
-  # Safe factor levels (avoid 1:0 issue by using seq_len)
-  between_levels <- if (n.components.between > 0) paste0("MFQPC Between ", seq_len(n.components.between)) else character(0)
-  within_levels  <- if (n.components.within  > 0) paste0("MFQPC Within ", seq_len(n.components.within))  else character(0)
-  plot_data$Component <- factor(plot_data$Component, levels = c("Intercept", between_levels, within_levels))
-
-  # Plot
-  p <- ggplot2::ggplot(plot_data, ggplot2::aes(x = .data$Time, y = .data$Loading)) +
-    ggplot2::geom_line(color = "steelblue") +
-    ggplot2::facet_wrap(~ Component, scales = "free_y", ncol = 4) +
-    ggplot2::labs(title = "Loading Functions", x = "Time", y = "Loading") +
-    ggplot2::theme_bw()
-
-  return(p)
+  curves <- cbind(
+    x$intercept,
+    x$loadings.between[, seq_len(n.components.between), drop = FALSE],
+    x$loadings.within[, seq_len(n.components.within), drop = FALSE])
+  colnames(curves) <- c(
+    "Intercept",
+    sprintf("MFQPC Between %d", seq_len(n.components.between)),
+    sprintf("MFQPC Within %d", seq_len(n.components.within)))
+  return(plot_loadings(curves))
 }
 
 # CROSS VALIDATION ------------------------------------------------------------
@@ -743,16 +560,16 @@ plot.mfqpca_object <- function(x, pve.between = 0.95, pve.within = 0.95, ...)
 #' @param quantile.value The quantile considered.
 #' @param periodic Boolean indicating if the data is expected to be periodic (start coincides with end) or not.
 #' @param splines.df.grid Grid of possible values for the degrees of freedom.
-#' @param splines.method Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.
+#' @param splines.method Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver). With \code{'conquer'}, the within-level fit (which has no intercept) uses the dense \code{quantreg} solver.
 #' @param n.folds Number of folds to be used on cross validation.
 #' @param return.models Should the list of all the models built be returned?
 #' @param criteria Criteria used to divide the data. Valid values are \code{'rows'}, which considers the division based on full rows, or \code{'points'}, which considers the division based on points within the matrix.
 #' @param tol Tolerance on the convergence of the algorithm.
 #' @param max.iters Maximum number of iterations.
-#' @param verbose.mfqpca Boolean indicating verbosity of the fqpca function.
+#' @param verbose.mfqpca Boolean indicating verbosity of the mfqpca function.
 #' @param verbose.cv Boolean indicating verbosity of the cross-validation process.
 #' @param seed Seed for the random generator number.
-#' @return A list containing the matrices of scores, the matrices of loadings, and a secondary list with extra information.
+#' @return A list containing the error matrix (one row per value of \code{splines.df.grid}, one column per fold), the execution time, the grid, the criteria and the list of fitted models (empty if \code{return.models = FALSE}).
 #' @export
 #' @examples
 #' n.individuals <- 20
@@ -775,7 +592,7 @@ plot.mfqpca_object <- function(x, pve.between = 0.95, pve.within = 0.95, ...)
 #' Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
 #' c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
 #' Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-#' Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+#' Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 #'
 #' cv_results <- mfqpca_cv_df(data = Y, group = group,  splines.df.grid = c(5, 10, 15), n.folds = 2)
 #'
@@ -786,13 +603,9 @@ mfqpca_cv_df <- function(
       5,
       10,
       15,
-      20), tol = 1e-3, max.iters = 20,
+      20), tol = 1e-2, max.iters = 20,
     splines.method = 'conquer', verbose.mfqpca = FALSE, verbose.cv = TRUE, seed = NULL)
 {
-  if(!is.null(seed)){set.seed(seed)}
-
-  if(n.folds != floor(n.folds)){stop('n.folds must be an integer number. Value provided: ', n.folds)}
-  if(!(criteria %in% c('rows', 'points'))){stop('Invalid criteria. Valid criterias are c("rows", "points". Value provided: ', criteria)}
   if(!all(splines.df.grid == floor(splines.df.grid))){stop('splines.df.grid must be a positive integer array.')}
 
   # Check the input parameters except Y
@@ -801,7 +614,7 @@ mfqpca_cv_df <- function(
     npc.within=npc.within,
     quantile.value=quantile.value,
     periodic=periodic,
-    splines.df=max(npc.within, npc.between, splines.df.grid),
+    splines.df=min(splines.df.grid),
     splines.method=splines.method,
     tol=tol,
     max.iters=max.iters,
@@ -815,11 +628,8 @@ mfqpca_cv_df <- function(
 
   fit_fun <- function(Y.train, splines.df, train.idx)
   {
-    if(npc.between > splines.df)warning('The npc.between is larger than splines.df\nCurrent splines.df value: ', splines.df, '\nTaking npc.between=splines.df for this iteration of the Cross-Validation process.')
-    if(npc.within > splines.df)warning('The npc.within is larger than splines.df\nCurrent splines.df value: ', splines.df, '\nTaking npc.within=splines.df for this iteration of the Cross-Validation process.')
-
-    npc.between.iteration <- min(splines.df, npc.between)
-    npc.within.iteration <- min(splines.df, npc.within)
+    npc.between.iteration <- cv_clamp_npc(npc.between, splines.df, 'npc.between')
+    npc.within.iteration <- cv_clamp_npc(npc.within, splines.df, 'npc.within')
 
     group.train <- if(criteria == 'rows'){group[train.idx]}else{group}
 
@@ -845,16 +655,15 @@ mfqpca_cv_df <- function(
     n.components.between <- select_npc(scores=model$scores.between, pve=pve.between)
     n.components.within <- select_npc(scores=model$scores.within, pve=pve.within)
 
-    if(criteria == 'points')
-    {
-      scores.between.full <- model$scores.between.full
-      scores.within <- model$scores.within
-    }else{
-      group.test <- group[-train.idx]
-      test.scores <- predict.mfqpca_object(model, newdata.group=group.test, newdata=Y.test)
-      scores.between.full <- test.scores$scores.between.full
-      scores.within <- test.scores$scores.within
-    }
+    test.scores <- cv_select_scores(
+      criteria,
+      list(scores.between.full = model$scores.between.full, scores.within = model$scores.within),
+      function() {
+        group.test <- group[-train.idx]
+        predict.mfqpca_object(model, newdata.group=group.test, newdata=Y.test)
+      })
+    scores.between.full <- test.scores$scores.between.full
+    scores.within <- test.scores$scores.within
 
     Y.pred =
       reconstruct_scores_loadings(scores.between.full, model$loadings.between, n.components.between) +

@@ -47,3 +47,8 @@ lib
 
 # pkgdown site build output (deployed to gh-pages, not tracked on source branches)
 /docs
+
+/.claude
+
+# graphify knowledge-graph output
+/graphify-out/

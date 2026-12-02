@@ -10,7 +10,6 @@ check_fqpca_params(
   periodic,
   splines.df,
   splines.method,
-  penalized,
   lambda.ridge,
   tol,
   max.iters,
@@ -27,11 +26,9 @@ check_fqpca_params(
 
 \item{splines.df}{Degrees of freedom for the splines.}
 
-\item{splines.method}{Method used in the resolution of the splines quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.}
+\item{splines.method}{Method used in the resolution of the splines quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with the sparse Frisch-Newton solver).}
 
-\item{penalized}{Boolean indicating if the smoothness should be controlled using a second derivative penalty. This functionality is experimental and is much slower than the control of the smoothness using the degrees of freedom.}
-
-\item{lambda.ridge}{Hyper parameter controlling the penalization on the second derivative of the splines. It has effect only with \code{penalized=TRUE}.}
+\item{lambda.ridge}{Hyper parameter controlling the penalization on the second derivative of the splines. Values above 0 enable the penalty, which requires \code{splines.method = 'conquer'}.}
 
 \item{tol}{Tolerance on the convergence of the algorithm.}
 

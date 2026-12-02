@@ -16,12 +16,18 @@ compute_scores <- function(
     quantile.value,
     offset = NULL)
 {
+  if(ncol(Y) != nrow(loadings)){stop('Number of time points in Y (', ncol(Y), ') does not match the model (', nrow(loadings), ').')}
   # Initialize the matrix of scores
   n.obs <- nrow(Y)
   npc <- ncol(loadings)
-  # A per-observation offset must match the dimensions of Y; anything else
-  # (including a T x 1 matrix intercept) is treated as a length-T vector
-  offset.per.obs <- is.matrix(offset) && nrow(offset) == nrow(Y) && ncol(offset) == ncol(Y)
+  # A multi-column offset is per observation and must match Y; a vector is a
+  # length-T offset. T x 1 matrices are accepted too: models saved by older
+  # versions store the intercept in that shape
+  offset.per.obs <- is.matrix(offset) && ncol(offset) > 1
+  if(!is.null(offset) && !(if(offset.per.obs){identical(dim(offset), dim(Y))}else{length(offset) == ncol(Y)}))
+  {
+    stop('offset must be a length-T vector or a matrix with the same dimensions as Y.')
+  }
   scores <-  matrix(0, n.obs, npc)
   for(i in seq_len(n.obs))
   {
@@ -42,15 +48,33 @@ compute_scores <- function(
 
 # SPLINE COEFFICIENTS ----------------------------------------------------------
 
-#' @title Extract the coefficient vector from a quantile regression model object
-#' @description Returns the flat coefficient vector regardless of whether the model was fitted with \code{conquer::conquer} (\code{$coeff}) or \code{quantreg::rq} (\code{$coefficients}).
-#' @param model A fitted model object.
-#' @return The coefficient vector.
-extract_coefficients <- function(model)
+#' @title Fit a sparse quantile regression, growing the Cholesky workspace on failure
+#' @description \code{quantreg::rq.fit.sfn()}'s default \code{control} sizing (in particular \code{tmpmax}, a small multiple of the number of columns) is reliably too small for the fill-in produced by this package's tensor-product design, causing it to fail with \code{"Increase tmpmax"} even though the problem is otherwise well-posed. Starting one notch above the default (rather than at it) avoids paying for a guaranteed-failing first attempt on every sparse fit; the retry loop still grows further for designs that need more.
+#' @param sparse.design The sparse \code{SparseM::matrix.csr} design matrix.
+#' @param Y.vector The response vector.
+#' @param quantile.value The quantile considered.
+#' @param max.attempts Maximum number of buffer-growth retries before giving up.
+#' @return The fitted coefficient vector.
+fit_rq_sfn <- function(sparse.design, Y.vector, quantile.value, max.attempts = 6)
 {
-  if(!is.null(model$coeff)){return(model$coeff)}
-  if(!is.null(model$coefficients)){return(model$coefficients)}
-  stop("Model object contains no 'coeff' or 'coefficients' element.")
+  m <- ncol(sparse.design)
+  nnz <- length(sparse.design@ra)
+  mult <- 5
+  last.error <- NULL
+  for(attempt in seq_len(max.attempts))
+  {
+    ctrl <- quantreg::sfn.control(
+      tmpmax = as.integer(6L * m * mult),
+      nsubmax = as.integer(max(m, nnz) * mult),
+      nnzlmax = as.integer(4L * nnz * mult))
+    fit <- tryCatch(
+      quantreg::rq.fit.sfn(sparse.design, Y.vector, tau = quantile.value, control = ctrl),
+      error = function(e) e)
+    if(!inherits(fit, "error")){return(fit$coef)}
+    last.error <- fit
+    mult <- mult * 5L
+  }
+  stop(last.error)
 }
 
 #' @title Fit the tensor-design quantile regression
@@ -60,11 +84,10 @@ extract_coefficients <- function(model)
 #' @param scores Matrix of scores (and / or regressors) scaling the spline blocks.
 #' @param spline.basis The spline basis matrix.
 #' @param quantile.value The quantile considered.
-#' @param method Method used in the resolution of the quantile regression model. It currently accepts the methods \code{c('conquer', 'quantreg')}.
+#' @param method Method used in the resolution of the quantile regression model: \code{'conquer'}, \code{'quantreg'} (dense Frisch-Newton solver) or \code{'quantreg.sparse'} (sparse design with \code{quantreg::rq.fit.sfn}). No-intercept fits with \code{'conquer'} use the dense \code{quantreg} solver, since \code{conquer} always fits an intercept.
 #' @param intercept Boolean. If TRUE (default) the model contains a functional intercept; if FALSE the fit has no intercept of any kind (used by the mfqpca within level).
-#' @param penalized Boolean indicating if the smoothness should be controlled using a second derivative penalty (conquer only).
-#' @param lambda.ridge Hyper parameter controlling the penalization on the second derivative of the splines. Only used when \code{penalized=TRUE}.
-#' @param return.model Boolean. If TRUE, returns a list with the fitted model object, the spline coefficient matrix, the flat coefficient vector and the dense tensor design matrix (needed for the fosqr variance estimation).
+#' @param lambda.ridge Hyper parameter controlling the penalization on the second derivative of the splines. Values above 0 enable the penalty (\code{method = 'conquer'} only, intercept models only).
+#' @param return.model Boolean. If TRUE, returns a list with the spline coefficient matrix, the flat coefficient vector and the tensor design matrix (needed for the fosqr variance estimation). The design matrix is a dense base matrix, unless \code{method = 'quantreg.sparse'} was used for the fit, in which case it is the sparse \code{SparseM::matrix.csr} design used for that fit.
 #' @return The matrix of spline coefficients (with \code{npc + 1} columns when \code{intercept=TRUE}, \code{npc} otherwise), or the extended list when \code{return.model=TRUE}.
 fit_tensor_quantile_regression <- function(
     Y.vector,
@@ -74,7 +97,6 @@ fit_tensor_quantile_regression <- function(
     quantile.value,
     method,
     intercept = TRUE,
-    penalized = FALSE,
     lambda.ridge = 0,
     return.model = FALSE)
 {
@@ -84,28 +106,29 @@ fit_tensor_quantile_regression <- function(
   # No-intercept fit (mfqpca within level)
   if(!intercept)
   {
-    tensor.matrix <- build_tensor_matrix(
-      scores=scores,
-      Y.mask=Y.mask,
-      spline.basis=spline.basis,
-      intercept=FALSE)
-    if(method == 'conquer'){
-      # conquer2 is a fork of conquer that allows fitting the model without an intercept
-      B.vector <- conquer2::conquer(X=tensor.matrix, Y=Y.vector, tau=quantile.value)$coeff
-    }else if(method == 'quantreg'){
+    if(method == 'quantreg.sparse'){
+      sparse.design <- build_tensor_matrix_sparse(scores=scores, Y.mask=Y.mask, spline.basis=spline.basis, intercept=FALSE)
+      B.vector <- fit_rq_sfn(sparse.design, Y.vector, quantile.value)
+    }else{
+      tensor.matrix <- build_tensor_matrix(
+        scores=scores,
+        Y.mask=Y.mask,
+        spline.basis=spline.basis,
+        intercept=FALSE)
+      # conquer always adds an intercept, so method = 'conquer' also uses quantreg here
       B.vector <- quantreg::rq.fit.fnb(y=Y.vector, x=tensor.matrix, tau=quantile.value)$coefficients
     }
     return(matrix(B.vector, byrow=FALSE, ncol=npc))
   }
 
-  # Penalized fit (conquer only; callers enforce method='conquer')
-  if(penalized)
-  {
+  # Intercept model
+  if(method == 'quantreg.sparse'){
+    tensor.matrix <- build_tensor_matrix_sparse(scores=scores, Y.mask=Y.mask, spline.basis=spline.basis)
+    B.vector <- fit_rq_sfn(tensor.matrix, Y.vector, quantile.value)
+  }else{
     tensor.matrix <- build_tensor_matrix(scores=scores, Y.mask=Y.mask, spline.basis=spline.basis)
-    if(lambda.ridge == 0)
-    {
-      B.vector <- conquer::conquer(Y=Y.vector, X=tensor.matrix, tau=quantile.value)$coeff
-    }else{
+    if(lambda.ridge > 0){
+      # Second derivative penalty; check_fqpca_params() restricts it to conquer
       B.vector <- conquer::conquer.reg(
         Y=Y.vector,
         X=tensor.matrix,
@@ -113,47 +136,22 @@ fit_tensor_quantile_regression <- function(
         penalty='elastic',
         lambda=lambda.ridge,
         para.elastic=0)$coeff
-    }
-    return(matrix(B.vector, byrow=FALSE, ncol=(npc+1)))
-  }
-
-  # Model-returning fit (fosqr family: the model object and the dense design
-  # matrix are needed downstream for the sandwich variance estimation)
-  if(return.model)
-  {
-    tensor.matrix <- build_tensor_matrix(scores=scores, Y.mask=Y.mask, spline.basis=spline.basis)
-    if(method == 'conquer'){
-      model <- conquer::conquer(Y=Y.vector, X=tensor.matrix, tau=quantile.value)
-    }else if(method == 'quantreg'){
-      model <- quantreg::rq(Y.vector~tensor.matrix, tau=quantile.value, method='fnb')
-    }
-    B.vector <- extract_coefficients(model)
-    spline.coefficients <- matrix(B.vector, byrow=FALSE, ncol=(npc+1))
-    return(list(
-      model=model,
-      spline.coefficients=spline.coefficients,
-      B.vector=B.vector,
-      tensor.matrix=tensor.matrix))
-  }
-
-  # Standard intercept model. For large problems the quantreg path uses a sparse
-  # design and the sparse Frisch-Newton solver, which is substantially faster;
-  # for small designs the dense solver has lower fixed overhead
-  # (see additional_32_33_tests.md).
-  use.sparse <- method == 'quantreg' && length(Y.vector) * ((npc+1) * n.basis) > 5e6
-  if(use.sparse){
-    sparse.design <- build_tensor_matrix_sparse(scores=scores, Y.mask=Y.mask, spline.basis=spline.basis)
-    B.vector <- quantreg::rq.fit.sfn(sparse.design, Y.vector, tau=quantile.value)$coef
-  }else{
-    tensor.matrix <- build_tensor_matrix(scores=scores, Y.mask=Y.mask, spline.basis=spline.basis)
-    if(method == 'conquer'){
+    }else if(method == 'conquer'){
       B.vector <- conquer::conquer(Y=Y.vector, X=tensor.matrix, tau=quantile.value)$coeff
     }else if(method == 'quantreg'){
-      B.vector <- quantreg::rq(Y.vector~tensor.matrix, tau=quantile.value, method='fnb')$coefficients
+      B.vector <- quantreg::rq.fit.fnb(y=Y.vector, x=cbind(1, tensor.matrix), tau=quantile.value)$coefficients
     }
   }
   spline.coefficients <- matrix(B.vector, byrow=FALSE, ncol=(npc+1))
-  return(spline.coefficients)
+  if(!return.model){return(spline.coefficients)}
+
+  # Model-returning fit (fosqr family): the design is needed downstream for the
+  # sandwich variance via get_kernel_cov(), which accepts a dense matrix or a
+  # sparse matrix.csr, so the sparse design is returned as-is
+  return(list(
+    spline.coefficients=spline.coefficients,
+    B.vector=B.vector,
+    tensor.matrix=tensor.matrix))
 }
 
 # LOADINGS ----------------------------------------------------------------------
@@ -193,7 +191,7 @@ rotate_factors <- function(
     # Ensure scores are mean-centered and move the effect of the mean scores to the intercept
     means.scores <- matrix(colMeans(scores), ncol=1)
     scores <- scale(scores, center=TRUE, scale=FALSE)
-    intercept <- intercept + loadings %*% means.scores
+    intercept <- c(intercept + loadings %*% means.scores)
   }
 
   # Make covariance matrix positive definite using eigen-decomposition
@@ -244,6 +242,30 @@ rotate_factors <- function(
     loadings=loadings,
     rotation.matrix=rotation.matrix)
   return(results)
+}
+
+#' @title Rotation of loadings and scores with fallback
+#' @description Inner helper shared by the alternating algorithms: calls \code{rotate_factors()} and, if it fails, warns and returns the inputs unrotated with an identity rotation matrix.
+#' @param scores Matrix of scores.
+#' @param loadings Matrix of loadings.
+#' @param intercept Optional population intercept, as in \code{rotate_factors()}.
+#' @param warning.message Warning emitted when the rotation fails.
+#' @return The \code{rotate_factors()} list plus a logical element \code{failed}.
+safe_rotate <- function(
+    scores,
+    loadings,
+    intercept = NULL,
+    warning.message)
+{
+  result <- try(rotate_factors(scores = scores, loadings = loadings, intercept = intercept), silent = FALSE)
+  if(!inherits(result, "try-error")){return(c(result, failed = FALSE))}
+  warning(warning.message, call. = FALSE)
+  list(
+    scores = scores,
+    intercept = intercept,
+    loadings = loadings,
+    rotation.matrix = diag(ncol(loadings)),
+    failed = TRUE)
 }
 
 # RECONSTRUCTION AND COMPONENT SELECTION ----------------------------------------
@@ -304,4 +326,26 @@ select_npc <- function(scores, pve, npc = NULL)
     stop('pve must be a number between 0 and 1 (percentage of explained variability). To select a number of components directly, use the npc argument. Value provided: ', pve)
   }
   return(n.components)
+}
+
+# PLOTTING ----------------------------------------------------------------------
+
+#' @title Plot loading functions with ggplot2
+#' @description Inner helper shared by the plot methods: draws each column of \code{curves} in its own ggplot2 facet, in column order.
+#' @param curves Matrix with one row per time point and one column per curve. Column names are used as facet labels.
+#' @param title Plot title.
+#' @param ncol Number of facet columns.
+#' @return A ggplot object.
+#' @importFrom ggplot2 .data
+plot_loadings <- function(curves, title = "Loading Functions", ncol = 4)
+{
+  plot_data <- data.frame(
+    Time = rep(seq_len(nrow(curves)), times = ncol(curves)),
+    Loading = as.vector(curves),
+    Component = factor(rep(colnames(curves), each = nrow(curves)), levels = colnames(curves)))
+  ggplot2::ggplot(plot_data, ggplot2::aes(x = .data$Time, y = .data$Loading)) +
+    ggplot2::geom_line(color = "steelblue") +
+    ggplot2::facet_wrap(~ Component, scales = "free_y", ncol = ncol) +
+    ggplot2::labs(title = title, x = "Time", y = "Loading") +
+    ggplot2::theme_bw()
 }

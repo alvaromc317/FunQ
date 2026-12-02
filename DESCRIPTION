@@ -4,10 +4,10 @@ Version: 1.0.0
 Authors@R: 
     person("Álvaro", "Méndez-Civieta", , "am5490@cumc.columbia.edu", role = c("aut", "cre"),
            comment = c(ORCID = "0000-0003-2044-4170"))
-Description: A set of methodologies designed to work with functional data from a 
-  quantile perspective. Right now the package implements functions for the estimation 
-  of functional quantile principal component analysis (FQPCA). 
-  There is work in progress to include functions regarding functional regression.
+Description: A set of methodologies designed to work with functional data from a
+  quantile perspective. The package implements functional quantile principal
+  component analysis (FQPCA) and its multilevel extension (MFQPCA), together
+  with cross-validation tools.
 License: GPL (>= 3) + file LICENSE
 URL: https://alvaromc317.github.io/FunQ/, https://github.com/alvaromc317/FunQ
 BugReports: https://github.com/alvaromc317/FunQ/issues
@@ -18,9 +18,7 @@ Imports:
     SparseM,
     methods,
     conquer,
-    conquer2,
     pbs,
-    rlang,
     ggplot2,
     tf
 Suggests:
@@ -31,8 +29,7 @@ Suggests:
 Depends:
     R (>= 3.5.0)
 Remotes:
-  tidyfun/tf,
-  alvaromc317/conquer2
+  tidyfun/tf
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.0.0
 VignetteBuilder: knitr

@@ -96,8 +96,8 @@ train_test_split_rows <- function(Y, train.pct = NULL, train.size = NULL, seed =
 #' @title Split points of a given matrix Y into train / test
 #' @description Split points of a given matrix Y into train / test based on parameters train.pct and train.size. If both are informed train.pct takes preference. This function keeps the dimensions of the original Y in both train and test and substitutes the values in both splits by NAs
 #' @param Y \eqn{(N \times P)} matrix of predictive variables.
-#' @param train.pct Float number indicating the % of rows used for training.
-#' @param train.size Integer number indicating number of rows used for training. \code{train.size} is superseded by \code{train.pct}.
+#' @param train.pct Float number indicating the % of points used for training.
+#' @param train.size Integer number indicating number of points used for training. \code{train.size} is superseded by \code{train.pct}.
 #' @param seed Seed for the random generator number.
 #' @return A list containing a matrix Y.train and a matrix Y.test
 train_test_split_points <- function(Y, train.pct = NULL, train.size = NULL, seed = NULL)
@@ -191,10 +191,10 @@ train_test_split_points <- function(Y, train.pct = NULL, train.size = NULL, seed
 #' @description Splits a given matrix into a train / test split based on two possible criteria: either based on the total number of rows or the total number of data points.
 #' @param Y \eqn{(N \times P)} matrix of predictive variables.
 #' @param criteria Criteria used to divide the data. Valid values are \code{'rows'}, which considers the division based on full rows, or \code{'points'}, which considers the division based on points within the matrix.
-#' @param train.pct Float number indicating the % of rows used for training. This takes precedence over \code{train.size}.
-#' @param train.size Integer number indicating number of rows used for training. \code{train.size} is superseded by \code{train.pct}.
+#' @param train.pct Float number indicating the % of rows (\code{criteria='rows'}) or points (\code{criteria='points'}) used for training. This takes precedence over \code{train.size}.
+#' @param train.size Integer number indicating the number of rows or points used for training. \code{train.size} is superseded by \code{train.pct}.
 #' @param seed Seed for the random generator number.
-#' @return A list containing a matrix Y.train and a matrix Y.test
+#' @return A list containing a matrix Y.train and a matrix Y.test, plus the training row indices \code{train.idx} when \code{criteria='rows'}.
 #' @export
 #' @examples
 #' # Generate a small matrix
@@ -235,7 +235,7 @@ train_test_split <- function(Y, criteria = 'points', train.pct = NULL, train.siz
 #' @param Y \eqn{(N \times P)} matrix of predictive variables.
 #' @param folds Integer number indicating number of folds.
 #' @param seed Seed for the random generator number.
-#' @return A list containing three inside lists, one for training, one for testing and one with training indices.. The length of the inside lists is equal to the number of folds
+#' @return A list containing three inside lists, one for training, one for testing and one with training indices. The length of the inside lists is equal to the number of folds
 kfold_cv_rows <- function(Y, folds = 3, seed = NULL)
 {
   # Validate inputs
@@ -287,7 +287,7 @@ kfold_cv_rows <- function(Y, folds = 3, seed = NULL)
 }
 
 #' @title Split a given matrix Y into k-folds
-#' @description Splits a given matrix Y into k-folds. This function keeps the dimensions of the original Y in both train and test and substitutes the values in both split by NAs
+#' @description Splits a given matrix Y into k-folds. This function keeps the dimensions of the original Y in both train and test and substitutes the values in both split by NAs. Only the observed (non-NA) points of each row are dealt into folds, so each row keeps a balanced share of its observed points in every training fold.
 #' @param Y \eqn{(N \times P)} matrix of predictive variables.
 #' @param folds Integer number indicating number of folds.
 #' @param seed Seed for the random generator number.
@@ -308,13 +308,13 @@ kfold_cv_points <- function(Y, folds = 3, seed = NULL)
   if (is.null(n) || is.null(m)) stop("Y must be a 2D object (matrix/data.frame) coercible to a matrix.")
   if (n == 0L || m == 0L) stop("Y must have at least one row and one column.")
 
-  # Per-row fold assignment for columns: balanced and randomized
+  # Per-row fold assignment, balanced and randomized over the observed points only:
+  # dealing NA cells too could leave a sparse row with almost no training points
   fold_ids <- matrix(0L, nrow = n, ncol = m)
   base_pattern <- seq_len(folds)
   for (i in seq_len(n)) {
-    perm <- sample.int(m, m, replace = FALSE)
-    fold_seq <- rep_len(base_pattern, m)
-    fold_ids[i, perm] <- fold_seq
+    obs <- which(!is.na(Y[i, ]))
+    fold_ids[i, obs[sample.int(length(obs))]] <- rep_len(base_pattern, length(obs))
   }
 
   Y.train.list <- vector("list", folds)
@@ -339,7 +339,7 @@ kfold_cv_points <- function(Y, folds = 3, seed = NULL)
 #' @param criteria Criteria used to divide the data. Valid values are \code{'rows'}, which considers the division based on full rows, or \code{'points'}, which considers the division based on points within the matrix.
 #' @param folds Integer number indicating number of folds
 #' @param seed Seed for the random generator number.
-#' @return A list containing two inside lists, one for training and one for testing. The length of the inside lists is equal to the number of folds
+#' @return A list containing two inside lists, one for training and one for testing, plus a list of training row indices when \code{criteria='rows'}. The length of the inside lists is equal to the number of folds
 #' @export
 #' @examples
 #' # Generate a small matrix
