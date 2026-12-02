@@ -30,13 +30,14 @@ train_test_split(
 
 - train.pct:
 
-  Float number indicating the % of rows used for training. This takes
-  precedence over `train.size`.
+  Float number indicating the % of rows (`criteria='rows'`) or points
+  (`criteria='points'`) used for training. This takes precedence over
+  `train.size`.
 
 - train.size:
 
-  Integer number indicating number of rows used for training.
-  `train.size` is superseded by `train.pct`.
+  Integer number indicating the number of rows or points used for
+  training. `train.size` is superseded by `train.pct`.
 
 - seed:
 
@@ -44,7 +45,8 @@ train_test_split(
 
 ## Value
 
-A list containing a matrix Y.train and a matrix Y.test
+A list containing a matrix Y.train and a matrix Y.test, plus the
+training row indices `train.idx` when `criteria='rows'`.
 
 ## Examples
 

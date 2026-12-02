@@ -1,6 +1,6 @@
-# Check that the seed is a positive integer or NULL
+# Check that the seed is a non-negative integer or NULL
 
-Check that the seed is a positive integer or NULL
+Check that the seed is a non-negative integer or NULL
 
 ## Usage
 

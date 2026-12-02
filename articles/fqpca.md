@@ -81,7 +81,7 @@ To reconstruct the curves or compute fitted values, use the S3 method
 ``` r
 
 # Reconstruct training curves using all components
-Y.fitted <- fitted(model_fqpca)
+Y.fitted <- fitted(model_fqpca, pve = NULL)
 
 # Reconstruct curves to achieve 95% proportion of variance explained (PVE)
 Y.fitted.95 <- fitted(model_fqpca, pve = 0.95)
@@ -108,9 +108,8 @@ estimated loading functions:
 
 1.  **Spline Degrees of Freedom**: Set directly using the `splines.df`
     argument.
-2.  **Second Derivative Penalty (Experimental)**: Set `penalized = TRUE`
-    and supply a positive `lambda.ridge` value. This is solved using the
-    `conquer` package.
+2.  **Second Derivative Penalty (Experimental)**: Supply a positive
+    `lambda.ridge` value (requires `splines.method = "conquer"`).
 
 ``` r
 
@@ -119,7 +118,6 @@ model_penalized <- fqpca(
   data = Y,
   npc = 2,
   quantile.value = 0.5,
-  penalized = TRUE,
   lambda.ridge = 1e-4,
   splines.method = "conquer",
   periodic = FALSE,
@@ -189,9 +187,9 @@ cv_df <- fqpca_cv_df(
 # Mean error matrix
 cv_df$error.matrix
 #>         Fold 1    Fold 2    Fold 3
-#> [1,] 0.1666141 0.1656331 0.1665625
-#> [2,] 0.1645947 0.1633414 0.1639917
-#> [3,] 0.1647238 0.1634190 0.1640008
+#> [1,] 0.1675852 0.1673571 0.1651674
+#> [2,] 0.1654447 0.1645868 0.1625696
+#> [3,] 0.1654718 0.1646170 0.1627566
 
 # Find the best df
 optimal_df <- df_grid[which.min(rowMeans(cv_df$error.matrix))]
@@ -222,14 +220,14 @@ cv_lambda <- fqpca_cv_lambda(
 # Error matrix
 cv_lambda$error.matrix
 #>         Fold 1    Fold 2    Fold 3
-#> [1,] 0.1646853 0.1633307 0.1639331
-#> [2,] 0.1646761 0.1633252 0.1639382
-#> [3,] 0.1646907 0.1633282 0.1639317
+#> [1,] 0.1656458 0.1645536 0.1627093
+#> [2,] 0.1656343 0.1645343 0.1627388
+#> [3,] 0.1656028 0.1645535 0.1627208
 
 # Find the best lambda
 optimal_lambda <- lambda_grid[which.min(rowMeans(cv_lambda$error.matrix))]
 message("Optimal Lambda: ", optimal_lambda)
-#> Optimal Lambda: 1e-05
+#> Optimal Lambda: 0.001
 ```
 
 ------------------------------------------------------------------------

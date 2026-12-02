@@ -46,7 +46,9 @@ mfqpca_check_params(
 - splines.method:
 
   Method used in the resolution of the splines quantile regression
-  model. It currently accepts the methods `c('conquer', 'quantreg')`.
+  model: `'conquer'`, `'quantreg'` (dense Frisch-Newton solver) or
+  `'quantreg.sparse'` (sparse design with the sparse Frisch-Newton
+  solver).
 
 - tol:
 

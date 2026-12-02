@@ -19,11 +19,11 @@ train_test_split_points(Y, train.pct = NULL, train.size = NULL, seed = NULL)
 
 - train.pct:
 
-  Float number indicating the % of rows used for training.
+  Float number indicating the % of points used for training.
 
 - train.size:
 
-  Integer number indicating number of rows used for training.
+  Integer number indicating number of points used for training.
   `train.size` is superseded by `train.pct`.
 
 - seed:

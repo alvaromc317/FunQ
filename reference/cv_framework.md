@@ -80,5 +80,5 @@ cv_framework(
 
 ## Value
 
-A list containing the error matrix, the execution time, the grid, the
-criteria and the list of models.
+A list containing the error matrix, the execution time and the list of
+models.

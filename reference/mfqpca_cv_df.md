@@ -19,7 +19,7 @@ mfqpca_cv_df(
   criteria = "points",
   periodic = TRUE,
   splines.df.grid = c(5, 10, 15, 20),
-  tol = 0.001,
+  tol = 0.01,
   max.iters = 20,
   splines.method = "conquer",
   verbose.mfqpca = FALSE,
@@ -108,11 +108,14 @@ mfqpca_cv_df(
 - splines.method:
 
   Method used in the resolution of the splines quantile regression
-  model. It currently accepts the methods `c('conquer', 'quantreg')`.
+  model: `'conquer'`, `'quantreg'` (dense Frisch-Newton solver) or
+  `'quantreg.sparse'` (sparse design with the sparse Frisch-Newton
+  solver). With `'conquer'`, the within-level fit (which has no
+  intercept) uses the dense `quantreg` solver.
 
 - verbose.mfqpca:
 
-  Boolean indicating verbosity of the fqpca function.
+  Boolean indicating verbosity of the mfqpca function.
 
 - verbose.cv:
 
@@ -124,8 +127,10 @@ mfqpca_cv_df(
 
 ## Value
 
-A list containing the matrices of scores, the matrices of loadings, and
-a secondary list with extra information.
+A list containing the error matrix (one row per value of
+`splines.df.grid`, one column per fold), the execution time, the grid,
+the criteria and the list of fitted models (empty if
+`return.models = FALSE`).
 
 ## Examples
 
@@ -150,19 +155,19 @@ pcw <- cos(seq(0, 2*pi, length.out = n.time))
 Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
 c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
 Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 
 cv_results <- mfqpca_cv_df(data = Y, group = group,  splines.df.grid = c(5, 10, 15), n.folds = 2)
 #> Degrees of freedom: 5 ---------------------
-#> 2026-07-16 19:48:55. Fold: 1
-#> 2026-07-16 19:48:56. Fold: 2
-#> Degrees of freedom: 5. Execution completed in: 0.79 seconds.
+#> 2026-12-02 20:11:02. Fold: 1
+#> 2026-12-02 20:11:02. Fold: 2
+#> Degrees of freedom: 5. Execution completed in: 0.401 seconds.
 #> Degrees of freedom: 10 ---------------------
-#> 2026-07-16 19:48:56. Fold: 1
-#> 2026-07-16 19:48:57. Fold: 2
-#> Degrees of freedom: 10. Execution completed in: 1.191 seconds.
+#> 2026-12-02 20:11:02. Fold: 1
+#> 2026-12-02 20:11:03. Fold: 2
+#> Degrees of freedom: 10. Execution completed in: 0.543 seconds.
 #> Degrees of freedom: 15 ---------------------
-#> 2026-07-16 19:48:57. Fold: 1
-#> 2026-07-16 19:48:58. Fold: 2
-#> Degrees of freedom: 15. Execution completed in: 1.412 seconds.
+#> 2026-12-02 20:11:03. Fold: 1
+#> 2026-12-02 20:11:04. Fold: 2
+#> Degrees of freedom: 15. Execution completed in: 1.599 seconds.
 ```

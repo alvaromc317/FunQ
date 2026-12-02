@@ -16,7 +16,6 @@ fit_tensor_quantile_regression(
   quantile.value,
   method,
   intercept = TRUE,
-  penalized = FALSE,
   lambda.ridge = 0,
   return.model = FALSE
 )
@@ -48,8 +47,12 @@ fit_tensor_quantile_regression(
 
 - method:
 
-  Method used in the resolution of the quantile regression model. It
-  currently accepts the methods `c('conquer', 'quantreg')`.
+  Method used in the resolution of the quantile regression model:
+  `'conquer'`, `'quantreg'` (dense Frisch-Newton solver) or
+  `'quantreg.sparse'` (sparse design with
+  [`quantreg::rq.fit.sfn`](https://rdrr.io/pkg/quantreg/man/rq.fit.sfn.html)).
+  No-intercept fits with `'conquer'` use the dense `quantreg` solver,
+  since `conquer` always fits an intercept.
 
 - intercept:
 
@@ -57,21 +60,21 @@ fit_tensor_quantile_regression(
   if FALSE the fit has no intercept of any kind (used by the mfqpca
   within level).
 
-- penalized:
-
-  Boolean indicating if the smoothness should be controlled using a
-  second derivative penalty (conquer only).
-
 - lambda.ridge:
 
   Hyper parameter controlling the penalization on the second derivative
-  of the splines. Only used when `penalized=TRUE`.
+  of the splines. Values above 0 enable the penalty
+  (`method = 'conquer'` only, intercept models only).
 
 - return.model:
 
-  Boolean. If TRUE, returns a list with the fitted model object, the
-  spline coefficient matrix, the flat coefficient vector and the dense
-  tensor design matrix (needed for the fosqr variance estimation).
+  Boolean. If TRUE, returns a list with the spline coefficient matrix,
+  the flat coefficient vector and the tensor design matrix (needed for
+  the fosqr variance estimation). The design matrix is a dense base
+  matrix, unless `method = 'quantreg.sparse'` was used for the fit, in
+  which case it is the sparse
+  [`SparseM::matrix.csr`](https://rdrr.io/pkg/SparseM/man/SparseM.ontology.html)
+  design used for that fit.
 
 ## Value
 

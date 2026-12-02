@@ -25,5 +25,5 @@ kfold_cv_rows(Y, folds = 3, seed = NULL)
 ## Value
 
 A list containing three inside lists, one for training, one for testing
-and one with training indices.. The length of the inside lists is equal
+and one with training indices. The length of the inside lists is equal
 to the number of folds

@@ -33,7 +33,8 @@ create_folds(Y, criteria = "points", folds = 3, seed = NULL)
 ## Value
 
 A list containing two inside lists, one for training and one for
-testing. The length of the inside lists is equal to the number of folds
+testing, plus a list of training row indices when `criteria='rows'`. The
+length of the inside lists is equal to the number of folds
 
 ## Examples
 

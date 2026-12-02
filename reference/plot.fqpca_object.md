@@ -7,7 +7,7 @@ loading functions using ggplot2 facets.
 
 ``` r
 # S3 method for class 'fqpca_object'
-plot(x, pve = 0.99, ...)
+plot(x, pve = 0.95, ...)
 ```
 
 ## Arguments
@@ -18,8 +18,8 @@ plot(x, pve = 0.99, ...)
 
 - pve:
 
-  Percentage of explained variability to determine the number of
-  components.
+  Percentage of explained variability (between 0 and 1) used to select
+  the number of components plotted. Set to NULL to plot all components.
 
 - ...:
 

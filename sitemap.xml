@@ -14,6 +14,7 @@
 <url><loc>https://alvaromc317.github.io/FunQ/reference/check_iters.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/check_loss.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/check_nonnegative_number.html</loc></url>
+<url><loc>https://alvaromc317.github.io/FunQ/reference/check_observed_points.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/check_positive_float.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/check_positive_integer.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/check_quantile_value.html</loc></url>
@@ -25,9 +26,11 @@
 <url><loc>https://alvaromc317.github.io/FunQ/reference/compute_objective_value.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/compute_scores.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/create_folds.html</loc></url>
+<url><loc>https://alvaromc317.github.io/FunQ/reference/cv_clamp_npc.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/cv_framework.html</loc></url>
+<url><loc>https://alvaromc317.github.io/FunQ/reference/cv_select_scores.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/explained_variance_ratio.html</loc></url>
-<url><loc>https://alvaromc317.github.io/FunQ/reference/extract_coefficients.html</loc></url>
+<url><loc>https://alvaromc317.github.io/FunQ/reference/fit_rq_sfn.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/fit_tensor_quantile_regression.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/fitted.fqpca_object.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/fitted.mfqpca_object.html</loc></url>
@@ -43,12 +46,14 @@
 <url><loc>https://alvaromc317.github.io/FunQ/reference/mfqpca_cv_df.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/plot.fqpca_object.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/plot.mfqpca_object.html</loc></url>
+<url><loc>https://alvaromc317.github.io/FunQ/reference/plot_loadings.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/predict.fqpca_object.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/predict.mfqpca_object.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/proportion_under_quantile.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/quantile_error.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/reconstruct_scores_loadings.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/rotate_factors.html</loc></url>
+<url><loc>https://alvaromc317.github.io/FunQ/reference/safe_rotate.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/select_npc.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/train_test_split.html</loc></url>
 <url><loc>https://alvaromc317.github.io/FunQ/reference/train_test_split_points.html</loc></url>

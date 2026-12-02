@@ -13,7 +13,6 @@ fqpca(
   periodic = TRUE,
   splines.df = 10,
   splines.method = "conquer",
-  penalized = FALSE,
   lambda.ridge = 0,
   tol = 0.001,
   max.iters = 20,
@@ -54,18 +53,15 @@ fqpca(
 - splines.method:
 
   Method used in the resolution of the splines quantile regression
-  model. It currently accepts the methods `c('conquer', 'quantreg')`.
-
-- penalized:
-
-  Boolean indicating if the smoothness should be controlled using a
-  second derivative penalty. This functionality is experimental.
+  model: `'conquer'`, `'quantreg'` (dense Frisch-Newton solver) or
+  `'quantreg.sparse'` (sparse design with the sparse Frisch-Newton
+  solver).
 
 - lambda.ridge:
 
   Hyper parameter controlling the penalization on the second derivative
-  of the splines. It has effect only with `penalized=TRUE` and
-  `method='conquer'`.
+  of the splines. Values above 0 enable the penalty, which requires
+  `splines.method = 'conquer'`. This functionality is experimental.
 
 - tol:
 

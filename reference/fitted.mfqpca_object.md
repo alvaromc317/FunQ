@@ -14,7 +14,7 @@ fitted(object, pve.between = 0.95, pve.within = 0.95, ...)
 
 - object:
 
-  An object output of the fqpca function.
+  An object output of the mfqpca function.
 
 - pve.between:
 
@@ -34,7 +34,7 @@ fitted(object, pve.between = 0.95, pve.within = 0.95, ...)
 
 ## Value
 
-The normalized matrix of scores.
+The matrix of fitted values.
 
 ## Examples
 
@@ -60,7 +60,7 @@ pcw <- cos(seq(0, 2*pi, length.out = n.time))
 Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
 c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
 Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 
 results <- mfqpca(data = Y, group=group, npc.between = 1, npc.within=1, quantile.value = 0.5)
 Yhat <- fitted(object = results, pve.between=0.95, pve.within=0)

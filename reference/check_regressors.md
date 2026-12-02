@@ -1,6 +1,8 @@
 # Checks input regressors
 
-Checks that regressors is valid and formats it.
+Checks that regressors is a numeric matrix without NA values and formats
+it. Constant columns are rejected by the fitting functions, not here, so
+that prediction on a single row or a subset works.
 
 ## Usage
 

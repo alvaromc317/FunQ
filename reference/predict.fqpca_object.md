@@ -1,6 +1,6 @@
 # Predict fqpca scores
 
-S3 method for class 'fqpca_object' Given a new matrix Y, predicts the
+S3 method for class 'fqpca_object'. Given a new matrix Y, predicts the
 value of the scores associated to the given matrix.
 
 ## Usage

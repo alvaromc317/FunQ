@@ -1,6 +1,6 @@
 # Predict mfqpca scores
 
-S3 method for class 'mfqpca_object' Given a new matrix Y, predicts the
+S3 method for class 'mfqpca_object'. Given a new matrix Y, predicts the
 value of the scores associated to the given matrix.
 
 ## Usage
@@ -14,7 +14,7 @@ predict(object, newdata, newdata.group, ...)
 
 - object:
 
-  An object output of the fqpca function.
+  An object output of the mfqpca function.
 
 - newdata:
 
@@ -58,7 +58,7 @@ pcw <- cos(seq(0, 2*pi, length.out = n.time))
 Y <- c1.vals * matrix(pcb, nrow = N, ncol=n.time, byrow = TRUE) +
 c2.vals * matrix(pcw, nrow = N, ncol=n.time, byrow = TRUE)
 Y <- Y + matrix(rnorm(N*n.time, 0, 0.4), nrow = N)
-Y[sample(N*n.time, as.integer(0.2*N))] <- NA
+Y[sample(N*n.time, as.integer(0.2*N*n.time))] <- NA
 
 results <- mfqpca(data = Y, group=group, npc.between = 1, npc.within=1, quantile.value = 0.5)
 predictions <- predict(object = results, newdata = Y[101:150,], newdata.group = group[101:150])

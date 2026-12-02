@@ -31,7 +31,9 @@ Methods to plot, fit, and predict from fitted model objects
 - [`plot(`*`<fqpca_object>`*`)`](https://alvaromc317.github.io/FunQ/reference/plot.fqpca_object.md)
   : Plot fqpca loading functions with ggplot2
 - [`plot(`*`<mfqpca_object>`*`)`](https://alvaromc317.github.io/FunQ/reference/plot.mfqpca_object.md)
-  : Plot fqpca loading functions with ggplot2
+  : Plot mfqpca loading functions with ggplot2
+- [`plot_loadings()`](https://alvaromc317.github.io/FunQ/reference/plot_loadings.md)
+  : Plot loading functions with ggplot2
 - [`predict(`*`<fqpca_object>`*`)`](https://alvaromc317.github.io/FunQ/reference/predict.fqpca_object.md)
   : Predict fqpca scores
 - [`predict(`*`<mfqpca_object>`*`)`](https://alvaromc317.github.io/FunQ/reference/predict.mfqpca_object.md)
@@ -68,6 +70,8 @@ Internal helper functions not exported by the package
   : Quantile check (pinball) loss
 - [`check_nonnegative_number()`](https://alvaromc317.github.io/FunQ/reference/check_nonnegative_number.md)
   : Check that a parameter is a non-negative number
+- [`check_observed_points()`](https://alvaromc317.github.io/FunQ/reference/check_observed_points.md)
+  : Check that every curve (or subject) has enough observed points
 - [`check_positive_float()`](https://alvaromc317.github.io/FunQ/reference/check_positive_float.md)
   : Check that a parameter is a positive float
 - [`check_positive_integer()`](https://alvaromc317.github.io/FunQ/reference/check_positive_integer.md)
@@ -77,7 +81,7 @@ Internal helper functions not exported by the package
 - [`check_regressors()`](https://alvaromc317.github.io/FunQ/reference/check_regressors.md)
   : Checks input regressors
 - [`check_seed()`](https://alvaromc317.github.io/FunQ/reference/check_seed.md)
-  : Check that the seed is a positive integer or NULL
+  : Check that the seed is a non-negative integer or NULL
 - [`check_splines_method()`](https://alvaromc317.github.io/FunQ/reference/check_splines_method.md)
   : Check that the splines method is supported
 - [`coerce_functional_input()`](https://alvaromc317.github.io/FunQ/reference/coerce_functional_input.md)
@@ -88,13 +92,18 @@ Internal helper functions not exported by the package
   : Compute objective value function.
 - [`compute_scores()`](https://alvaromc317.github.io/FunQ/reference/compute_scores.md)
   : Compute scores
+- [`cv_clamp_npc()`](https://alvaromc317.github.io/FunQ/reference/cv_clamp_npc.md)
+  : Clamp a number of components to the available spline degrees of
+  freedom
 - [`cv_framework()`](https://alvaromc317.github.io/FunQ/reference/cv_framework.md)
   : Generic cross-validation framework
+- [`cv_select_scores()`](https://alvaromc317.github.io/FunQ/reference/cv_select_scores.md)
+  : Select reconstruction scores for a CV fold
 - [`explained_variance_ratio()`](https://alvaromc317.github.io/FunQ/reference/explained_variance_ratio.md)
   : Explained variance ratio of the scores
-- [`extract_coefficients()`](https://alvaromc317.github.io/FunQ/reference/extract_coefficients.md)
-  : Extract the coefficient vector from a quantile regression model
-  object
+- [`fit_rq_sfn()`](https://alvaromc317.github.io/FunQ/reference/fit_rq_sfn.md)
+  : Fit a sparse quantile regression, growing the Cholesky workspace on
+  failure
 - [`fit_tensor_quantile_regression()`](https://alvaromc317.github.io/FunQ/reference/fit_tensor_quantile_regression.md)
   : Fit the tensor-design quantile regression
 - [`kfold_cv_points()`](https://alvaromc317.github.io/FunQ/reference/kfold_cv_points.md)
@@ -105,10 +114,14 @@ Internal helper functions not exported by the package
   : Check mfqpca input parameters
 - [`mfqpca_compute_scores_between()`](https://alvaromc317.github.io/FunQ/reference/mfqpca_compute_scores_between.md)
   : Compute scores between
+- [`plot_loadings()`](https://alvaromc317.github.io/FunQ/reference/plot_loadings.md)
+  : Plot loading functions with ggplot2
 - [`reconstruct_scores_loadings()`](https://alvaromc317.github.io/FunQ/reference/reconstruct_scores_loadings.md)
   : Truncated reconstruction from scores and loadings
 - [`rotate_factors()`](https://alvaromc317.github.io/FunQ/reference/rotate_factors.md)
   : Rotation of loadings and scores
+- [`safe_rotate()`](https://alvaromc317.github.io/FunQ/reference/safe_rotate.md)
+  : Rotation of loadings and scores with fallback
 - [`select_npc()`](https://alvaromc317.github.io/FunQ/reference/select_npc.md)
   : Select the number of components
 - [`train_test_split_points()`](https://alvaromc317.github.io/FunQ/reference/train_test_split_points.md)

@@ -21,7 +21,6 @@ fqpca_cv_lambda(
   tol = 0.001,
   max.iters = 20,
   splines.method = "conquer",
-  penalized = TRUE,
   verbose.fqpca = FALSE,
   verbose.cv = TRUE,
   seed = NULL
@@ -58,8 +57,8 @@ fqpca_cv_lambda(
 - lambda.grid:
 
   Grid of hyper parameter values controlling the penalization on the
-  second derivative of the splines. It has effect only with
-  `penalized=TRUE` and `method='conquer'`.
+  second derivative of the splines. Values above 0 require
+  `splines.method = 'conquer'`.
 
 - n.folds:
 
@@ -95,12 +94,9 @@ fqpca_cv_lambda(
 - splines.method:
 
   Method used in the resolution of the splines quantile regression
-  model. It currently accepts the methods `c('conquer', 'quantreg')`.
-
-- penalized:
-
-  Boolean indicating if the smoothness should be controlled using a
-  second derivative penalty. This functionality is experimental.
+  model: `'conquer'`, `'quantreg'` (dense Frisch-Newton solver) or
+  `'quantreg.sparse'` (sparse design with the sparse Frisch-Newton
+  solver).
 
 - verbose.fqpca:
 
@@ -116,9 +112,9 @@ fqpca_cv_lambda(
 
 ## Value
 
-A list containing the matrix of scores, the matrix of loadings, a list
-with all the trained models (if the return_models param is TRUE) and a
-secondary list with extra information.
+A list containing the error matrix (one row per value of `lambda.grid`,
+one column per fold), the execution time, the grid, the criteria and the
+list of fitted models (empty if `return.models = FALSE`).
 
 ## Examples
 
@@ -147,11 +143,11 @@ Y[sample(n.obs*n.time, as.integer(0.2*n.obs*n.time))] <- NA
 
 cv_result <- fqpca_cv_lambda(data=Y, lambda.grid = c(0, 1e-6), n.folds = 2)
 #> lambda=0 ---------------------
-#> 2026-07-16 19:48:49. Fold: 1
-#> 2026-07-16 19:48:49. Fold: 2
-#> lambda=0. Execution completed in: 1.081 seconds.
+#> 2026-12-02 20:11:00. Fold: 1
+#> 2026-12-02 20:11:00. Fold: 2
+#> lambda=0. Execution completed in: 0.155 seconds.
 #> lambda=1e-06 ---------------------
-#> 2026-07-16 19:48:50. Fold: 1
-#> 2026-07-16 19:48:53. Fold: 2
-#> lambda=1e-06. Execution completed in: 4.176 seconds.
+#> 2026-12-02 20:11:00. Fold: 1
+#> 2026-12-02 20:11:00. Fold: 2
+#> lambda=1e-06. Execution completed in: 0.217 seconds.
 ```
